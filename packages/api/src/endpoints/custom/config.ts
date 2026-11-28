@@ -180,6 +180,10 @@ export function loadCustomEndpointsConfig(
         type: EModelEndpoint.custom,
         userProvide: isUserProvided(resolvedApiKey) || userProvideURL,
         userProvideURL,
+        ...(isUserProvided(resolvedApiKey) &&
+          resolvedBaseURL.replace(/\/$/, '') === 'https://openrouter.ai/api/v1' && {
+            openRouterAccountLink: true,
+          }),
         customParams: resolvedCustomParams,
         modelDisplayLabel,
         iconURL,

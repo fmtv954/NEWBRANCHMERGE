@@ -43,6 +43,8 @@ const CREDENTIAL_ROUTES = [
   /\/api\/workspace\/companion\/pairings\/?$/i,
   /\/api\/workspace\/auth\/run-token\/?$/i,
   /\/api\/workspace\/research\/keys(?:\/|$)/i,
+  /\/api\/workspace\/chatgpt-plan(?:\/|$)/i,
+  /\/api\/workspace\/openrouter(?:\/|$)/i,
 ];
 
 /** Match the request URL, not the current page, so buffered auth calls stay protected. */

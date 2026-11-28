@@ -11,9 +11,8 @@ import {
 } from 'librechat-data-provider';
 import { OpenSidebar, PresetsMenu, NewChat, HeaderMenu } from './Menus';
 import { TemporaryChat, TemporaryChatIndicator } from './TemporaryChat';
-import { WorkspaceHeaderTrigger } from '~/components/Workspace';
+import { BranchSwitcherHeaderBar } from '~/components/Workspace';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
-import ModelSelector from './Menus/Endpoints/ModelSelector';
 import { BackgroundTasksButton } from './BackgroundTasks';
 import { isCodeConversation } from './PullRequest/code';
 import { TraceButton, useTraceControl } from './Trace';
@@ -115,7 +114,9 @@ function Header({
         {parentConversationId != null && (
           <SubagentThreadLink threadId={parentConversationId} labelClassName="hidden lg:inline" />
         )}
-        {!readOnly && <ModelSelector startupConfig={startupConfig} />}
+        {!readOnly && (
+          <BranchSwitcherHeaderBar conversationId={isNewChat ? null : routeConversationId} />
+        )}
         {!readOnly && interfaceConfig.presets === true && interfaceConfig.modelSelect === true && (
           <PresetsMenu />
         )}
@@ -158,7 +159,6 @@ function Header({
           />
         )}
         <div className={cn('items-center gap-2', isSmallScreen ? 'hidden' : 'flex')}>
-          <WorkspaceHeaderTrigger />
           {trace.show && <TraceButton onClick={trace.open} />}
           <ExportAndShareMenu
             isSharedButtonEnabled={startupConfig?.sharedLinksEnabled ?? false}

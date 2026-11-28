@@ -11,11 +11,13 @@ import useArtifactsRegistryLifetime from '~/hooks/Artifacts/useArtifactsRegistry
 import { MessageSurfaceContext } from '~/components/Chat/Messages/ui/surface';
 import DragDropWrapper from '~/components/Chat/Input/Files/DragDropWrapper';
 import UndockedArtifacts from '~/components/Artifacts/UndockedArtifacts';
+import { SideBranchPane } from '~/components/Workspace/SideBranchPane';
 import { artifactsUndocked } from '~/components/Artifacts/state';
 import { EditorProvider, ArtifactsProvider } from '~/Providers';
 import { SidePanelGroup } from '~/components/SidePanel';
 import AppChatSurface from '~/components/Chat/Surface';
 import { useGetStartupConfig } from '~/data-provider';
+import { sideSplitOpenAtom } from '~/store/workspace';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import { migrateStoredFileDeletions } from '~/utils';
 import store from '~/store';
@@ -51,6 +53,7 @@ export default function Presentation({
   const conversationAgentId = useRecoilValue(store.conversationAgentIdByIndex(0));
   const isSubmitting = useIsSubmitting(0);
   const isUndocked = useAtomValue(artifactsUndocked);
+  const sideSplitOpen = useAtomValue(sideSplitOpenAtom);
   const selectedSubagent = useAtomValue(activeSubagentPanel);
   const setSelectedSubagent = useSetAtom(activeSubagentPanel);
   const resetSelectedSubagent = useCallback(() => setSelectedSubagent(null), [setSelectedSubagent]);
@@ -128,9 +131,15 @@ export default function Presentation({
     );
   }, [conversationId, selectedSubagent]);
 
+  const sideBranchElement = useMemo(
+    () => (sideSplitOpen ? <SideBranchPane conversationId={conversationId} /> : null),
+    [conversationId, sideSplitOpen],
+  );
+
   /* Undocked, the pane renders into its own window: the side panel gives its
    * width back to the conversation instead of holding an empty column. */
-  const panelElement = (isUndocked ? null : artifactsElement) ?? subagentElement;
+  const panelElement =
+    sideBranchElement ?? (isUndocked ? null : artifactsElement) ?? subagentElement;
 
   return (
     <DragDropWrapper className="bg-surface-canvas relative flex w-full grow overflow-hidden">

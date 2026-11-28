@@ -23,6 +23,7 @@ import {
   useNavScrolling,
   useScrollFade,
 } from '~/hooks';
+import { SidebarWorkspaceEnhancements } from '~/components/Workspace/SidebarWorkspaceEnhancements';
 import { chatFacetParamsAtom, useFreshLocalDay } from '~/components/Conversations/facets';
 import ProjectsSection from '~/components/Conversations/ProjectsSection';
 import ChatFilterMenu from '~/components/Conversations/ChatFilterMenu';
@@ -240,6 +241,7 @@ const ConversationsSection = memo(() => {
             {/* `min-h-full` keeps the sections filling a tall sidebar, so the chats
             list still claims the space below them when there is little to show. */}
             <div ref={setScrollContent} className="flex min-h-full flex-col">
+              {!search.query && <SidebarWorkspaceEnhancements onAfterNavigate={toggleNav} />}
               {!search.query && (
                 <ProjectsSection toggleNav={toggleNav} isAuthenticated={isAuthenticated} />
               )}

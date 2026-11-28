@@ -27,15 +27,19 @@ import ConversationModeSwitch from '../SettingsTabs/Speech/ConversationModeSwitc
 import EnableTwoFactorItem from '../SettingsTabs/Account/TwoFactorAuthentication';
 import LangfuseConnection from '../SettingsTabs/Integrations/LangfuseConnection';
 import ClockFormatSelector from '../SettingsTabs/General/ClockFormatSelector';
+import OpenRouterAccounts from '../SettingsTabs/Account/OpenRouterAccounts';
 import ImportConversations from '../SettingsTabs/Data/ImportConversations';
 import AnalyticsConsentToggle from '../SettingsTabs/Data/AnalyticsConsent';
 import WeekStartSelector from '../SettingsTabs/General/WeekStartSelector';
+import CompanionPairing from '../SettingsTabs/Account/CompanionPairing';
+import WorkspaceBilling from '../SettingsTabs/Account/WorkspaceBilling';
 import { ArchiveAllChats } from '../SettingsTabs/Data/ArchiveAllChats';
 import { toggleControl, ThemeSetting, LangSetting } from './controls';
 import BackupCodesItem from '../SettingsTabs/Account/BackupCodesItem';
 import { EngineSTTSetting, EngineTTSSetting } from './SpeechControls';
 import UiScaleSelector from '../SettingsTabs/General/UiScaleSelector';
 import FontSizeSelector from '../SettingsTabs/Chat/FontSizeSelector';
+import SearchSettings from '../SettingsTabs/Account/SearchSettings';
 import ChatTitleInTab from '../SettingsTabs/General/ChatTitleInTab';
 import AdvancedPrompts from '../SettingsTabs/Chat/AdvancedPrompts';
 import DuringRunAction from '../SettingsTabs/Chat/DuringRunAction';
@@ -46,6 +50,7 @@ import LinksSettings from '~/components/Channels/LinksSettings';
 import ChatDirection from '../SettingsTabs/Chat/ChatDirection';
 import { DeleteCache } from '../SettingsTabs/Data/DeleteCache';
 import { ManageFiles } from '../SettingsTabs/Data/ManageFiles';
+import ChatGPTPlan from '../SettingsTabs/Account/ChatGPTPlan';
 import { smoothStreamingAtom } from '~/store/smoothStreaming';
 import ChangeEmail from '../SettingsTabs/Account/ChangeEmail';
 import { RevokeKeys } from '../SettingsTabs/Data/RevokeKeys';
@@ -834,6 +839,40 @@ export const registry: SettingEntry[] = [
   },
   // Account · Connected accounts
   {
+    id: 'chatGPTPlan',
+    tab: ACCOUNT,
+    section: 'connections',
+    labelKey: 'com_workspace_chatgpt_start',
+    keywords: ['chatgpt', 'model', 'sign in', 'openai', 'subscription'],
+    show: () => ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname),
+    Component: ChatGPTPlan,
+  },
+  {
+    id: 'openRouterAccounts',
+    tab: ACCOUNT,
+    section: 'connections',
+    labelKey: 'com_workspace_provider_openrouter',
+    keywords: ['model', 'account', 'provider', 'sign in', 'openrouter'],
+    show: (ctx) => ctx.hasOpenRouterAccountLink === true,
+    Component: OpenRouterAccounts,
+  },
+  {
+    id: 'companionPairing',
+    tab: ACCOUNT,
+    section: 'connections',
+    labelKey: 'com_workspace_companion_pair',
+    keywords: ['workspace', 'device', 'local', 'companion', 'pairing', 'searxng'],
+    Component: CompanionPairing,
+  },
+  {
+    id: 'workspaceSearchSettings',
+    tab: ACCOUNT,
+    section: 'connections',
+    labelKey: 'com_workspace_research_heading',
+    keywords: ['search', 'searxng', 'duckduckgo', 'brave', 'tavily', 'parallel', 'byok'],
+    Component: SearchSettings,
+  },
+  {
     id: 'slackWorkspaces',
     tab: ACCOUNT,
     section: 'connections',
@@ -859,6 +898,22 @@ export const registry: SettingEntry[] = [
     Component: ConnectedAccounts,
   },
   // Account · Billing
+  {
+    id: 'workspaceBilling',
+    tab: ACCOUNT,
+    section: 'billing',
+    labelKey: 'com_workspace_billing_heading',
+    keywords: [
+      'workspace',
+      'wallet',
+      'plans',
+      'subscription',
+      'research plus',
+      'credits',
+      'top-up',
+    ],
+    Component: WorkspaceBilling,
+  },
   {
     id: 'tokenCredits',
     tab: ACCOUNT,

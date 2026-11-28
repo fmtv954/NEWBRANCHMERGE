@@ -19,7 +19,10 @@ import {
   OGDialogTrigger,
 } from '@librechat/client';
 import type { TDialogProps } from '~/common';
+import { OpenRouterConnection } from '~/components/Nav/SettingsTabs/Account/OpenRouterAccounts';
+import ChatGPTPlan from '~/components/Nav/SettingsTabs/Account/ChatGPTPlan';
 import { useUserKey, useLocalize, useClockFormat } from '~/hooks';
+import { useGetEndpointsQuery } from '~/data-provider';
 import { NotificationSeverity } from '~/common';
 import { formatKeyExpiryLabel } from './utils';
 import CustomConfig from './CustomEndpoint';
@@ -186,6 +189,7 @@ const SetKeyDialog = ({
     },
   });
 
+  const { data: endpointsConfig } = useGetEndpointsQuery();
   const [userKey, setUserKey] = useState('');
   const [expiresAtLabel, setExpiresAtLabel] = useState(EXPIRY.TWELVE_HOURS.label);
   const { getExpiry, saveUserKey } = useUserKey(endpoint);
@@ -365,6 +369,21 @@ const SetKeyDialog = ({
   const EndpointComponent = endpointComponents[configuredEndpoint] ?? endpointComponents['default'];
   const expiryTime = getExpiry();
   const hour12 = useClockFormat();
+  if (
+    endpoint === 'ChatGPT Plan' &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+  ) {
+    return (
+      <OGDialog open={open} onOpenChange={onOpenChange}>
+        <OGDialogContent>
+          <OGDialogHeader>
+            <OGDialogTitle>{localize('com_workspace_chatgpt_label')}</OGDialogTitle>
+          </OGDialogHeader>
+          <ChatGPTPlan />
+        </OGDialogContent>
+      </OGDialog>
+    );
+  }
   let currentExpiryLabel: string | null = null;
   if (expiryTime === 'never') {
     currentExpiryLabel = localize('com_endpoint_config_key_never_expires');
@@ -381,6 +400,9 @@ const SetKeyDialog = ({
           </OGDialogTitle>
         </OGDialogHeader>
         <div className="grid w-full items-center gap-2 py-2">
+          {endpointsConfig?.[endpoint]?.openRouterAccountLink && (
+            <OpenRouterConnection endpoint={endpoint} onConnected={() => onOpenChange(false)} />
+          )}
           {currentExpiryLabel && (
             <small className="text-text-destructive">{currentExpiryLabel}</small>
           )}

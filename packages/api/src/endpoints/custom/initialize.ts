@@ -230,7 +230,22 @@ export async function initializeCustom(
     userValues = await db.getUserKeyValues({ userId: user?.id ?? '', name: endpoint });
   }
 
-  const apiKey = userProvidesKey || userProvidesURL ? userValues?.apiKey : CUSTOM_API_KEY;
+  const chatGPTPlan = endpoint === 'ChatGPT Plan' && typeof userValues?.access === 'string';
+  if (
+    chatGPTPlan &&
+    (CUSTOM_BASE_URL !== 'https://api.openai.com/v1' ||
+      !userProvidesKey ||
+      !userValues?.planModel ||
+      endpointConfig.provider === EModelEndpoint.anthropic)
+  ) {
+    throw new Error('Invalid ChatGPT plan endpoint configuration.');
+  }
+  let apiKey: string | undefined = CUSTOM_API_KEY;
+  if (chatGPTPlan) {
+    apiKey = userValues?.access;
+  } else if (userProvidesKey || userProvidesURL) {
+    apiKey = userValues?.apiKey;
+  }
   const baseURL = userProvidesURL ? userValues?.baseURL : CUSTOM_BASE_URL;
 
   if ((userProvidesKey || userProvidesURL) && !apiKey) {
@@ -269,7 +284,11 @@ export async function initializeCustom(
   /** The stored effort is checked against the provider's catalog, an independent read: it starts
    *  here and is awaited where the model options are built, so it overlaps token discovery below
    *  instead of following it. The no-op catch keeps an early failure from going unhandled. */
-  const requestedOptions = { ...(model_parameters ?? {}), user: userId };
+  const requestedOptions = {
+    ...(model_parameters ?? {}),
+    ...(chatGPTPlan && { model: userValues?.planModel, useResponsesApi: true }),
+    user: userId,
+  };
   const effortCheck =
     params.reasoningCapabilityDeps == null
       ? undefined
@@ -369,8 +388,17 @@ export async function initializeCustom(
       modelOptions,
       inferenceParameters,
     };
-    options = getOpenAIConfig(apiKey, finalClientOptions, endpoint);
+    const openAIOptions = getOpenAIConfig(apiKey, finalClientOptions, endpoint);
+    options = openAIOptions;
     if (options != null) {
+      if (chatGPTPlan) {
+        openAIOptions.llmConfig.useResponsesApi = true;
+        openAIOptions.llmConfig.streaming = true;
+        openAIOptions.llmConfig.modelKwargs = {
+          ...openAIOptions.llmConfig.modelKwargs,
+          store: false,
+        };
+      }
       options.useLegacyContent = true;
       options.endpointTokenConfig = endpointTokenConfig;
     }

@@ -19,66 +19,16 @@ import {
 } from '@librechat/workspace-db';
 import { defaultCompanionHub } from './companion-hub.js';
 import { mountBillingRoutes } from './services/billing-service.js';
+import { mountChatGPTPlanRoutes } from './services/chatgpt-plan-service.js';
 import { mountEvidenceAndTransparencyRoutes } from './services/evidence-service.js';
 import { mountExportRoutes } from './services/export-service.js';
+import { mountLlmExecutionRoutes } from './services/llm-execution-service.js';
 import { mountMergeAndArenaRoutes } from './services/merge-service.js';
 import { mountResearchRouterRoutes } from './services/research-router.js';
-import type {
-  AuthenticatedWorkspaceRequest,
-  LibreChatBridgeDeps,
-  PlainLibreChatMessage,
-} from './types.js';
+import { buildOrderedMainTurns } from './turn-utils.js';
+import type { AuthenticatedWorkspaceRequest, LibreChatBridgeDeps } from './types.js';
 
-function extractPlainMessageText(msg: PlainLibreChatMessage): string {
-  if (typeof msg.text === 'string' && msg.text.trim().length > 0) {
-    return msg.text;
-  }
-  if (Array.isArray(msg.content)) {
-    return msg.content
-      .map((part) => (typeof part?.text === 'string' ? part.text : ''))
-      .filter(Boolean)
-      .join('\n\n');
-  }
-  return '';
-}
-
-/**
- * Walks LibreChat's `parentMessageId` tree backwards from `leafMessageId` to build
- * the ordered linear ancestor chain `[Turn 1 .. Turn K]`.
- */
-export function buildOrderedMainTurns(
-  allMessages: readonly PlainLibreChatMessage[],
-  leafMessageId?: string | null,
-): MainConversationTurn[] {
-  if (allMessages.length === 0) {
-    return [];
-  }
-  const byId = new Map(allMessages.map((m) => [m.messageId, m]));
-  let current: PlainLibreChatMessage | undefined =
-    (leafMessageId ? byId.get(leafMessageId) : undefined) ?? allMessages[allMessages.length - 1];
-
-  const chain: PlainLibreChatMessage[] = [];
-  const visited = new Set<string>();
-  while (current && !visited.has(current.messageId)) {
-    visited.add(current.messageId);
-    chain.push(current);
-    const parentId = current.parentMessageId;
-    if (!parentId || parentId === '00000000-0000-0000-0000-000000000000') {
-      break;
-    }
-    current = byId.get(parentId);
-  }
-  chain.reverse();
-
-  return chain.map((msg, idx) => ({
-    turnIndex: idx + 1,
-    messageId: msg.messageId,
-    role: msg.isCreatedByUser ? 'user' : 'assistant',
-    text: extractPlainMessageText(msg),
-    model: msg.model ?? null,
-    createdAtMs: msg.createdAt ? new Date(msg.createdAt).getTime() : undefined,
-  }));
-}
+export { buildOrderedMainTurns } from './turn-utils.js';
 
 export function createWorkspaceAuthMiddleware(deps: LibreChatBridgeDeps): RequestHandler {
   return (req: AuthenticatedWorkspaceRequest, res: Response, next: NextFunction) => {
@@ -269,6 +219,94 @@ export function createWorkspaceRouter(
     }
   });
 
+  // Ensure isolated WorkspaceProject bound strictly to a single Main Conversation (zero cross-chat context bleed!)
+  router.post(
+    '/projects/ensure-for-conversation',
+    async (req: AuthenticatedWorkspaceRequest, res: Response) => {
+      const schema = z.object({
+        conversationId: z.string().min(1),
+        title: z.string().max(200).optional(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid ensure-for-conversation payload' });
+        return;
+      }
+      try {
+        const prisma = getWorkspacePrisma();
+        const userId = req.workspaceUser!.id;
+        let project = await prisma.workspaceProject.findFirst({
+          where: {
+            userId,
+            mainConversationId: parsed.data.conversationId,
+            archivedAt: null,
+          },
+          include: {
+            branches: { orderBy: { updatedAt: 'desc' } },
+            canvases: {
+              orderBy: { updatedAt: 'desc' },
+              include: {
+                blocks: {
+                  orderBy: { orderIndex: 'asc' },
+                  include: { evidenceLinks: { include: { evidenceItem: true } } },
+                },
+              },
+            },
+            annotations: { orderBy: { createdAt: 'desc' } },
+            evidenceItems: { orderBy: { retrievedAt: 'desc' } },
+            derivedDocuments: { orderBy: { updatedAt: 'desc' } },
+            mergeRecords: { orderBy: { createdAt: 'desc' }, take: 25 },
+          },
+        });
+
+        if (!project) {
+          const cleanTitle = parsed.data.title?.trim() || 'Workspace Conversation';
+          const created = await prisma.workspaceProject.create({
+            data: {
+              userId,
+              title: cleanTitle,
+              mainConversationId: parsed.data.conversationId,
+              defaultResearchMode: 'standard',
+              defaultContextMode: 'smart',
+            },
+          });
+          await prisma.canvasDocument.create({
+            data: {
+              projectId: created.id,
+              userId,
+              title: `${cleanTitle} — Deliverable Canvas`,
+              version: 1,
+            },
+          });
+          project = await prisma.workspaceProject.findFirstOrThrow({
+            where: { id: created.id },
+            include: {
+              branches: { orderBy: { updatedAt: 'desc' } },
+              canvases: {
+                orderBy: { updatedAt: 'desc' },
+                include: {
+                  blocks: {
+                    orderBy: { orderIndex: 'asc' },
+                    include: { evidenceLinks: { include: { evidenceItem: true } } },
+                  },
+                },
+              },
+              annotations: { orderBy: { createdAt: 'desc' } },
+              evidenceItems: { orderBy: { retrievedAt: 'desc' } },
+              derivedDocuments: { orderBy: { updatedAt: 'desc' } },
+              mergeRecords: { orderBy: { createdAt: 'desc' }, take: 25 },
+            },
+          });
+        }
+
+        res.status(200).json({ project });
+      } catch (error) {
+        deps.logger?.error?.('[workspace] POST /projects/ensure-for-conversation error:', error);
+        res.status(500).json({ error: 'Failed to ensure workspace project for conversation' });
+      }
+    },
+  );
+
   // Create a side branch from selected text / message in Main Chat + run Adaptive Context Governor
   router.post(
     '/projects/:projectId/branches',
@@ -282,7 +320,12 @@ export function createWorkspaceRouter(
         branchConversationId: z.string().optional(),
         parentMessageId: z.string().optional(),
         selectedQuoteText: z.string().max(16000).optional(),
-        modelName: z.string().default('claude-sonnet-4-5'),
+        selectionRangeJson: z.unknown().optional(),
+        modelEndpoint: z.string().default('openAI'),
+        modelName: z.string().default('gpt-4.1'),
+        personaId: z.string().default('default'),
+        customInstructions: z.string().max(8000).optional(),
+        responseStyle: z.enum(['direct', 'balanced', 'deep']).default('balanced'),
         effortLevel: z.enum(['low', 'medium', 'high']).optional(),
       });
       const parsed = schema.safeParse(req.body);
@@ -330,7 +373,14 @@ export function createWorkspaceRouter(
             branchConversationId: parsed.data.branchConversationId ?? null,
             parentMessageId: parsed.data.parentMessageId ?? null,
             selectedQuoteText: parsed.data.selectedQuoteText ?? null,
+            ...(parsed.data.selectionRangeJson !== undefined
+              ? { selectionRangeJson: parsed.data.selectionRangeJson as object }
+              : {}),
+            modelEndpoint: parsed.data.modelEndpoint,
             modelName: parsed.data.modelName,
+            personaId: parsed.data.personaId,
+            customInstructions: parsed.data.customInstructions ?? null,
+            responseStyle: parsed.data.responseStyle,
             effortLevel: parsed.data.effortLevel ?? 'medium',
             contextTelemetryJson: {
               strategy: governorResult.strategy,
@@ -360,7 +410,14 @@ export function createWorkspaceRouter(
       contextMode: z.enum(['smart', 'full', 'minimal']).optional(),
       researchMode: z.enum(['standard', 'research_plus', 'byok']).optional(),
       branchConversationId: z.string().optional(),
+      modelEndpoint: z.string().optional(),
       modelName: z.string().optional(),
+      personaId: z.string().optional(),
+      customInstructions: z.string().max(8000).nullable().optional(),
+      responseStyle: z.enum(['direct', 'balanced', 'deep']).optional(),
+      temperature: z.number().min(0).max(2).nullable().optional(),
+      maxOutputTokens: z.number().int().min(64).max(32768).nullable().optional(),
+      originUpdated: z.boolean().optional(),
       effortLevel: z.enum(['low', 'medium', 'high']).optional(),
     });
     const parsed = schema.safeParse(req.body);
@@ -794,6 +851,8 @@ export function createWorkspaceRouter(
   mountExportRoutes(router, deps);
   mountResearchRouterRoutes(router, deps);
   mountBillingRoutes(router, deps);
+  mountChatGPTPlanRoutes(router, deps);
+  mountLlmExecutionRoutes(router, deps);
 
   ext?.mountAdditionalRoutes?.(router, deps);
 

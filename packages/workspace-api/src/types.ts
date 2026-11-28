@@ -47,6 +47,18 @@ export interface LibreChatBridgeDeps {
     },
   ) => Promise<PlainLibreChatMessage | null>;
   updateMessageText: (userId: string, messageId: string, text: string) => Promise<boolean>;
+  getUserKeyValues?: (userId: string, name: string) => Promise<Record<string, unknown> | null>;
+  getUserKeyExpiry?: (
+    userId: string,
+    name: string,
+  ) => Promise<{ expiresAt?: string | Date | null } | null>;
+  updateUserKey?: (input: {
+    userId: string;
+    name: string;
+    value: string;
+    expiresAt?: Date | null;
+  }) => Promise<void>;
+  deleteUserKey?: (userId: string, name: string) => Promise<void>;
   getUserSummary?: (userId: string) => Promise<PlainLibreChatUser | null>;
   logger?: {
     info: (...args: unknown[]) => void;

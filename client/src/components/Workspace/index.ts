@@ -1,2 +1,11 @@
 export { default as SelectionActionBar } from './SelectionActionBar';
-export { default as WorkspaceShellDrawer, WorkspaceHeaderTrigger } from './WorkspaceShellDrawer';
+export { BranchSwitcherHeaderBar } from './BranchSwitcher';
+export { SideBranchPane } from './SideBranchPane';
+export { WorkspaceModalsHost } from './WorkspaceModalsHost';
+export { KnowledgeBaseDialog } from './KnowledgeBaseDialog';
+export { SidebarWorkspaceEnhancements } from './SidebarWorkspaceEnhancements';
+export { UnifiedModelPicker } from './UnifiedModelPicker';
+export { PersonaPicker } from './PersonaPicker';
+export { ComposerResearchPill } from './ComposerResearchPill';
+export { InlineMessageCanvas } from './InlineMessageCanvas';
+export { RawBlockNoteCanvas } from './RawBlockNoteCanvas';

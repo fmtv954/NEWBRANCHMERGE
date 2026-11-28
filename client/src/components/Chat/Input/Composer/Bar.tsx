@@ -1,4 +1,5 @@
 import React, { memo, useMemo, useState, useCallback } from 'react';
+import { useAtom } from 'jotai';
 import * as Ariakit from '@ariakit/react';
 import { useElementSize } from '@librechat/chat/react';
 import { ComposerChip as Chip } from '@librechat/chat/components';
@@ -8,11 +9,19 @@ import type { TConversation, EModelEndpoint, EndpointFileConfig } from 'librecha
 import type { PaletteEntry, PaletteMode } from '~/hooks/Input/usePaletteEntries';
 import type { Dictation } from '~/hooks/Input/useDictation';
 import type { ExtendedFile, FileSetter } from '~/common';
+import {
+  mainComposerPersonaIdAtom,
+  mainComposerResearchCapAtom,
+  mainComposerResearchModeAtom,
+} from '~/store/workspace';
+import { ComposerResearchPill } from '~/components/Workspace/ComposerResearchPill';
+import { UnifiedModelPicker } from '~/components/Workspace/UnifiedModelPicker';
+import { PersonaPicker } from '~/components/Workspace/PersonaPicker';
+import { useBadgeRowContext, useChatContext } from '~/Providers';
 import usePaletteEntries from '~/hooks/Input/usePaletteEntries';
 import MCPConfigDialog from '~/components/MCP/MCPConfigDialog';
 import useToolFavorites from '~/hooks/Input/useToolFavorites';
 import useChipPacking from '~/hooks/Input/useChipPacking';
-import { useBadgeRowContext } from '~/Providers';
 import TokenUsage from '../TokenUsage';
 import { useLocalize } from '~/hooks';
 import Thinking from './Thinking';
@@ -240,6 +249,10 @@ function Bar({
 }: BarProps) {
   const localize = useLocalize();
   const context = useBadgeRowContext();
+  const { setConversation } = useChatContext();
+  const [personaId, setPersonaId] = useAtom(mainComposerPersonaIdAtom);
+  const [researchMode, setResearchMode] = useAtom(mainComposerResearchModeAtom);
+  const [researchCap, setResearchCap] = useAtom(mainComposerResearchCapAtom);
   /* Latched on the palette's first open and never released: the skills catalog
      is only walked for composers whose palette was actually used, and closing
      it keeps the pages cached rather than refetching per open. */
@@ -397,7 +410,7 @@ function Bar({
       <div ref={rowRef} className={rowClass}>
         {/* Never unmounted, so its glyph can turn into the close mark rather
             than one icon being swapped for another. */}
-        <span ref={plusRef} className="shrink-0">
+        <span ref={plusRef} className="flex shrink-0 flex-wrap items-center gap-1.5">
           <Palette
             index={index}
             entries={entries}
@@ -418,6 +431,46 @@ function Bar({
             canAttach={canAttach}
             anchorRef={anchorRef}
           />
+          {!dictating && index === 0 && (
+            <>
+              <UnifiedModelPicker
+                selectedEndpoint={String(conversation?.endpoint ?? endpoint ?? 'openAI')}
+                selectedModel={String(conversation?.model ?? 'gpt-4.1')}
+                onSelectModel={(nextEndpoint, nextModel) => {
+                  setConversation((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          endpoint: nextEndpoint as EModelEndpoint,
+                          model: nextModel,
+                        }
+                      : prev,
+                  );
+                }}
+                compact
+              />
+              <PersonaPicker
+                selectedPersonaId={personaId}
+                onSelectPersona={(nextId, sysPrompt) => {
+                  setPersonaId(nextId);
+                  setConversation((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          promptPrefix: sysPrompt || undefined,
+                        }
+                      : prev,
+                  );
+                }}
+              />
+              <ComposerResearchPill
+                mode={researchMode}
+                maxOps={researchCap}
+                onChangeMode={setResearchMode}
+                onChangeMaxOps={setResearchCap}
+              />
+            </>
+          )}
         </span>
         {/* A box rather than `contents` so it has something to move: the split
             only puts chips here when they all fit on this line, so wrapping as

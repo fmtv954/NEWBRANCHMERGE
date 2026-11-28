@@ -36,9 +36,29 @@ const router = createWorkspaceRouter({
     const updated = await db.updateMessage(
       { userId },
       { messageId, text },
-      { context: 'POST /api/workspace/merges/replace-selection' },
+      { context: 'POST /api/workspace/messages/revisions' },
     );
     return Boolean(updated);
+  },
+  getUserKeyValues: async (userId, name) => {
+    try {
+      return await db.getUserKeyValues({ userId, name });
+    } catch {
+      return null;
+    }
+  },
+  getUserKeyExpiry: async (userId, name) => {
+    try {
+      return await db.getUserKeyExpiry({ userId, name });
+    } catch {
+      return null;
+    }
+  },
+  updateUserKey: async ({ userId, name, value, expiresAt }) => {
+    await db.updateUserKey({ userId, name, value, ...(expiresAt ? { expiresAt } : {}) });
+  },
+  deleteUserKey: async (userId, name) => {
+    await db.deleteUserKey({ userId, name });
   },
   getUserSummary: async (userId) => {
     const u = await db.getUserById(userId, 'email emailVerified provider');

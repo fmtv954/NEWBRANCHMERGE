@@ -1,0 +1,141 @@
+version: 1.3.19
+cache: true
+
+projects:
+  maxFiles: 50
+  maxInstructionsLength: 16000
+  maxDescriptionLength: 1000
+
+endpoints:
+  custom:
+    # --- Frontier Custom Endpoints ---
+    - name: 'xAI'
+      apiKey: 'user_provided'
+      baseURL: 'https://api.x.ai/v1'
+      models:
+        default:
+          - 'grok-4'
+          - 'grok-3'
+          - 'grok-3-mini'
+        fetch: true
+      titleConvo: true
+      titleModel: 'grok-3-mini'
+      modelDisplayLabel: 'xAI'
+
+    - name: 'OpenRouter'
+      apiKey: 'user_provided'
+      baseURL: 'https://openrouter.ai/api/v1'
+      headers:
+        x-librechat-body-parentmessageid: '{{LIBRECHAT_BODY_PARENTMESSAGEID}}'
+      models:
+        default:
+          - 'anthropic/claude-sonnet-4'
+          - 'openai/gpt-4.1'
+          - 'google/gemini-2.5-pro'
+          - 'deepseek/deepseek-r1'
+          - 'cognitivecomputations/dolphin3.0-r1-mistral-24b:free'
+          - 'nousresearch/hermes-3-llama-3.1-405b'
+        fetch: true
+      titleConvo: true
+      titleModel: 'openai/gpt-4.1'
+      dropParams: ['stop']
+      modelDisplayLabel: 'OpenRouter'
+
+    - name: 'ChatGPT Plan'
+      apiKey: 'user_provided'
+      baseURL: 'https://api.openai.com/v1'
+      models:
+        default:
+          - 'gpt-4.1'
+          - 'o4-mini'
+          - 'o3'
+        fetch: false
+      titleConvo: true
+      titleModel: 'gpt-4.1'
+      modelDisplayLabel: 'ChatGPT Plan'
+
+    # --- Top 5 Dedicated Uncensored & Abliterated Vendors + Local ---
+    - name: 'Venice AI'
+      apiKey: 'user_provided'
+      baseURL: 'https://api.venice.ai/api/v1'
+      models:
+        default:
+          - 'venice-uncensored'
+          - 'dolphin-2.9.2-qwen2-72b'
+          - 'deepseek-r1-671b'
+          - 'qwen-2.5-vl'
+        fetch: true
+      titleConvo: true
+      titleModel: 'venice-uncensored'
+      dropParams: ['stop', 'user']
+      modelDisplayLabel: 'Venice AI'
+
+    - name: 'Featherless AI'
+      apiKey: 'user_provided'
+      baseURL: 'https://api.featherless.ai/v1'
+      models:
+        default:
+          - 'huihui-ai/Qwen2.5-72B-Instruct-abliterated'
+          - 'huihui-ai/Llama-3.3-70B-Instruct-abliterated'
+          - 'failspy/Meta-Llama-3-70B-Instruct-abliterated-v3.5'
+          - 'mlabonne/NeuralDaredevil-8B-abliterated'
+        fetch: true
+      titleConvo: true
+      titleModel: 'huihui-ai/Llama-3.3-70B-Instruct-abliterated'
+      dropParams: ['stop', 'user']
+      modelDisplayLabel: 'Featherless AI'
+
+    - name: 'ArliAI'
+      apiKey: 'user_provided'
+      baseURL: 'https://api.arliai.com/v1'
+      models:
+        default:
+          - 'Mistral-Nemo-12B-ArliAI-RPMax-v1.2'
+          - 'Llama-3.3-70B-Abliterated'
+          - 'Qwen2.5-72B-Abliterated'
+        fetch: true
+      titleConvo: true
+      titleModel: 'Mistral-Nemo-12B-ArliAI-RPMax-v1.2'
+      dropParams: ['stop', 'user']
+      modelDisplayLabel: 'ArliAI'
+
+    - name: 'Refuseless'
+      apiKey: 'user_provided'
+      baseURL: 'https://api.refuseless.com/v1'
+      models:
+        default:
+          - 'glm-4-abliterated'
+          - 'deepseek-r1-distill-llama-70b-abliterated'
+          - 'qwen2.5-72b-instruct-abliterated'
+        fetch: true
+      titleConvo: true
+      titleModel: 'glm-4-abliterated'
+      dropParams: ['stop', 'user']
+      modelDisplayLabel: 'Refuseless'
+
+    - name: 'Novita AI'
+      apiKey: 'user_provided'
+      baseURL: 'https://api.novita.ai/v3/openai'
+      models:
+        default:
+          - 'sao10k/l3.3-70b-euryale-v2.3'
+          - 'cognitivecomputations/dolphin-mixtral-8x22b'
+          - 'deepseek/deepseek-r1'
+        fetch: true
+      titleConvo: true
+      titleModel: 'sao10k/l3.3-70b-euryale-v2.3'
+      dropParams: ['stop', 'user']
+      modelDisplayLabel: 'Novita AI'
+
+    - name: 'Local Ollama'
+      apiKey: 'user_provided'
+      baseURL: 'http://127.0.0.1:11434/v1'
+      models:
+        default:
+          - 'huihui_ai/qwen2.5-abliterated:32b'
+          - 'dolphin-llama3:8b'
+          - 'llama3.2:latest'
+        fetch: true
+      titleConvo: true
+      titleModel: 'llama3.2:latest'
+      modelDisplayLabel: 'Local Ollama'

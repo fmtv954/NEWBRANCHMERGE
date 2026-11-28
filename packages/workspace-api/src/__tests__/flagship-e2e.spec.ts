@@ -54,6 +54,7 @@ describe('Flagship Branch -> Research -> $19 Table Merge -> Provenance -> .docx 
     }
 
     const app = express();
+    app.set('trust proxy', true);
     const hub = new CompanionWebSocketHub();
 
     const workspaceRouter = createWorkspaceRouter({
@@ -116,7 +117,11 @@ describe('Flagship Branch -> Research -> $19 Table Merge -> Provenance -> .docx 
   });
 
   it('grants $0.50 starter credit and idempotently credits $10 Research Plus pack via raw-body Stripe webhook', async () => {
-    const summaryRes = await request(baseUrl).get('/api/workspace/billing/summary').expect(200);
+    const uniqueIp = `198.51.${Math.floor(Math.random() * 200) + 1}.${Math.floor(Math.random() * 250) + 1}`;
+    const summaryRes = await request(baseUrl)
+      .get('/api/workspace/billing/summary')
+      .set('X-Forwarded-For', uniqueIp)
+      .expect(200);
     expect(summaryRes.body.summary.balanceMicros).toBe('500000'); // $0.50
     expect(summaryRes.body.summary.starterCreditGranted).toBe(true);
 

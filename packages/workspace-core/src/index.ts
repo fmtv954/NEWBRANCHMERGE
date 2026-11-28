@@ -5,3 +5,7 @@ export * from './word-diff.js';
 export * from './merge-engine.js';
 export * from './credit-holds.js';
 export * from './context-governor.js';
+export * from './personas.js';
+export * from './model-catalog.js';
+export * from './merge-placement.js';
+export * from './sentence-blocks.js';

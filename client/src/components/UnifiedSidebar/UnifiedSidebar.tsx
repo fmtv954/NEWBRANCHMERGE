@@ -18,6 +18,7 @@ import {
   DRAWER_UNPAINTED,
 } from './constants';
 import { filesDialogTriggerAtom, showFilesDialogAtom } from '~/store/filesDialog';
+import { KnowledgeBaseDialog } from '~/components/Workspace/KnowledgeBaseDialog';
 import { MobileHeader, MobileBottomBar, MobileShortcutTargets } from './mobile';
 import AgentMarketplaceButton from '~/components/Nav/AgentMarketplaceButton';
 import { MyFilesModal } from '~/components/Chat/Input/Files/MyFilesModal';
@@ -336,6 +337,7 @@ function UnifiedSidebar({
   return (
     <>
       {sidebarContent}
+      <KnowledgeBaseDialog />
       {showFiles && (
         <MyFilesModal
           open={showFiles}

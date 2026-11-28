@@ -46,6 +46,7 @@ export interface SettingsContextValue {
   hasStatefulCodeSessions: boolean;
   hasRemoteAgents: boolean;
   hasUserProvidedEndpoints: boolean;
+  hasOpenRouterAccountLink?: boolean;
   hasMultiConvo: boolean;
   hasPrompts: boolean;
   isLocalProvider: boolean;

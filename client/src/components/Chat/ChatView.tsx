@@ -17,7 +17,7 @@ import type { ChatFormValues } from '~/common';
 import { AddedChatContext, ChatFormProvider, useChatContext, useFileMapContext } from '~/Providers';
 import { AssistantsMapContext, useAssistantsMapContext } from '~/Providers/AssistantsMapContext';
 import { AgentsMapContext, useAgentsMapContext } from '~/Providers/AgentsMapContext';
-import { SelectionActionBar, WorkspaceShellDrawer } from '~/components/Workspace';
+import { SelectionActionBar, WorkspaceModalsHost } from '~/components/Workspace';
 import Footer, { useLandingFooter, useConfiguredFooter } from './Footer';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import ApprovalProvider from './Messages/Content/ApprovalContext';
@@ -220,9 +220,9 @@ function ChatViewPane({
                             )}
                           />
                           <SelectionActionBar conversationId={conversationId} />
-                          <WorkspaceShellDrawer
+                          <WorkspaceModalsHost
                             conversationId={routedConversation ? conversationId : undefined}
-                            activeLeafMessageId={
+                            latestMessageId={
                               chat.conversation?.conversationId === conversationId
                                 ? chat.latestMessageId
                                 : undefined

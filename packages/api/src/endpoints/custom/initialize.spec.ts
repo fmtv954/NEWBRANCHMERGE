@@ -87,6 +87,43 @@ describe('initializeCustom – Agents API user key resolution', () => {
     jest.clearAllMocks();
   });
 
+  it('uses the signed-in ChatGPT account model with streaming and storage disabled', async () => {
+    const params = createParams({
+      apiKey: AuthType.USER_PROVIDED,
+      baseURL: 'https://api.openai.com/v1',
+    });
+    params.endpoint = 'ChatGPT Plan';
+    jest
+      .mocked(params.db.getUserKeyValues)
+      .mockResolvedValue({ access: 'fixture', planModel: 'account-model' });
+    const options = await initializeCustom(params);
+    expect(mockGetOpenAIConfig).toHaveBeenCalledWith(
+      'fixture',
+      expect.objectContaining({
+        modelOptions: expect.objectContaining({ model: 'account-model', useResponsesApi: true }),
+      }),
+      'ChatGPT Plan',
+    );
+    expect(options.llmConfig).toMatchObject({
+      streaming: true,
+      useResponsesApi: true,
+      modelKwargs: { store: false },
+    });
+  });
+
+  it('refuses a changed destination for a ChatGPT plan credential', async () => {
+    const params = createParams({
+      apiKey: AuthType.USER_PROVIDED,
+      baseURL: 'https://example.org/v1',
+    });
+    params.endpoint = 'ChatGPT Plan';
+    jest
+      .mocked(params.db.getUserKeyValues)
+      .mockResolvedValue({ access: 'fixture', planModel: 'account-model' });
+    await expect(initializeCustom(params)).rejects.toThrow('Invalid ChatGPT plan endpoint');
+    expect(mockGetOpenAIConfig).not.toHaveBeenCalled();
+  });
+
   it('should fetch user key even when expiresAt is not in request body (Agents API flow)', async () => {
     const { checkUserKeyExpiry } = jest.requireMock('~/utils');
     const params = createParams({

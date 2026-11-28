@@ -22,6 +22,7 @@ jest.mock('~/hooks/usePersonalizationAccess', () => () => ({
 }));
 
 jest.mock('~/data-provider', () => ({
+  useGetEndpointsQuery: () => ({ data: {} }),
   useGetStartupConfig: () => ({ data: mockStartup }),
   usePullRequestConnectionStatus: () => mockConnection,
 }));

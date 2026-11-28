@@ -11,6 +11,7 @@ import {
 import type { TMessage } from 'librechat-data-provider';
 import type { TMessageContentProps, TDisplayProps } from '~/common';
 import AttachmentRecoveryActions from '~/components/Messages/Content/Error/recovery';
+import { InlineMessageCanvas } from '~/components/Workspace/InlineMessageCanvas';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import useSmoothStreaming from '~/hooks/Messages/useSmoothStreaming';
 import Error from '~/components/Messages/Content/Error';
@@ -106,6 +107,13 @@ export const DisplayMessage = ({ text, isCreatedByUser, message, showCursor }: T
     [showCursor, isSubmitting, smoothStreaming, isCreatedByUser],
   );
 
+  const isSettledAssistant =
+    !isCreatedByUser &&
+    !(isSubmitting && isLatestMessage) &&
+    Boolean(message?.messageId && message?.conversationId) &&
+    typeof window !== 'undefined' &&
+    typeof ResizeObserver !== 'undefined';
+
   const content = useMemo(() => {
     if (!isCreatedByUser) {
       return <Markdown content={text} isLatestMessage={isLatestMessage} />;
@@ -115,6 +123,20 @@ export const DisplayMessage = ({ text, isCreatedByUser, message, showCursor }: T
     }
     return <>{text}</>;
   }, [isCreatedByUser, enableUserMsgMarkdown, text, isLatestMessage]);
+
+  if (isSettledAssistant && message) {
+    return (
+      <Container message={message}>
+        <InlineMessageCanvas
+          messageId={message.messageId}
+          conversationId={message.conversationId ?? ''}
+          markdown={text}
+          modelName={message.model}
+          endpoint={message.endpoint}
+        />
+      </Container>
+    );
+  }
 
   return (
     <Container message={message}>

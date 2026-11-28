@@ -12,6 +12,8 @@ export type TCustomEndpointsConfig = Partial<{ [key: string]: Omit<TConfig, 'ord
  * Interface for user key values retrieved from the database
  */
 export interface UserKeyValues {
+  access?: string;
+  planModel?: string;
   apiKey?: string;
   baseURL?: string;
 }

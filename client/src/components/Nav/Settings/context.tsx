@@ -7,7 +7,11 @@ import {
   isTwoFactorPolicyProvider,
 } from 'librechat-data-provider';
 import type { SettingsContextValue } from './types';
-import { useGetStartupConfig, usePullRequestConnectionStatus } from '~/data-provider';
+import {
+  useGetEndpointsQuery,
+  useGetStartupConfig,
+  usePullRequestConnectionStatus,
+} from '~/data-provider';
 import useProviderKeys from '../SettingsTabs/ProviderKeys/useProviderKeys';
 import { useHasAccess, useAuthContext, useGetAgentsConfig } from '~/hooks';
 import usePersonalizationAccess from '~/hooks/usePersonalizationAccess';
@@ -70,7 +74,12 @@ export function useSettingsContext(): SettingsContextValue {
   const hasMultiConvoBool = hasMultiConvo === true;
   const hasPromptsBool = hasPrompts === true;
   const engineTTS = useRecoilValue<string>(store.engineTTS);
-  const hasUserProvidedEndpoints = useProviderKeys().length > 0;
+  const keyEndpoints = useProviderKeys();
+  const { data: endpoints } = useGetEndpointsQuery();
+  const hasUserProvidedEndpoints = keyEndpoints.length > 0;
+  const hasOpenRouterAccountLink = keyEndpoints.some(
+    (name) => endpoints?.[name]?.openRouterAccountLink,
+  );
   const hasStatefulCodeSessions =
     agentsConfig?.capabilities.includes(AgentCapabilities.stateful_code_sessions) ?? false;
 
@@ -82,6 +91,7 @@ export function useSettingsContext(): SettingsContextValue {
       hasStatefulCodeSessions,
       hasRemoteAgents: hasRemoteAgentsBool,
       hasUserProvidedEndpoints,
+      hasOpenRouterAccountLink,
       hasMultiConvo: hasMultiConvoBool,
       hasPrompts: hasPromptsBool,
       isLocalProvider,
@@ -110,6 +120,7 @@ export function useSettingsContext(): SettingsContextValue {
       hasStatefulCodeSessions,
       hasRemoteAgentsBool,
       hasUserProvidedEndpoints,
+      hasOpenRouterAccountLink,
       hasMultiConvoBool,
       hasPromptsBool,
       isLocalProvider,

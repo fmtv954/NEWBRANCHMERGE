@@ -24,6 +24,8 @@ model WorkspaceProject {
   updatedAt           DateTime @updatedAt
 
   branches         WorkspaceBranch[]
+  branchMessages   BranchMessage[]
+  messageRevisions MessageRevision[]
   annotations      PassageAnnotation[]
   canvases         CanvasDocument[]
   derivedDocuments DerivedDocument[]
@@ -51,14 +53,22 @@ model WorkspaceBranch {
   parentMessageId         String?
   selectedQuoteText       String?
   selectionRangeJson      Json?
+  modelEndpoint           String?  @default("openAI")
   modelName               String?
   effortLevel             String?
+  personaId               String   @default("default")
+  customInstructions      String?
+  responseStyle           String   @default("balanced")
+  temperature             Float?
+  maxOutputTokens         Int?
+  originUpdated           Boolean  @default(false)
   contextTelemetryJson    Json?
   priorMergeBaselinesJson Json?
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt
 
   project        WorkspaceProject    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  messages       BranchMessage[]
   annotations    PassageAnnotation[]
   mergeRecords   MergeRecord[]
   evaluationRuns EvaluationRun[]
@@ -418,5 +428,58 @@ model CompanionDevice {
   createdAt        DateTime  @default(now())
 
   @@index([userId, revokedAt])
+  @@schema("workspace")
+}
+
+model BranchMessage {
+  id              String   @id @default(cuid())
+  branchId        String
+  projectId       String
+  userId          String
+  role            String
+  contentMarkdown String
+  revisionGroupId String
+  versionNumber   Int      @default(1)
+  isActiveVersion Boolean  @default(true)
+  modelEndpoint   String?
+  modelName       String?
+  personaId       String?
+  responseStyle   String?
+  thinkingLevel   String?
+  isUncensored    Boolean  @default(false)
+  citationsJson   Json?
+  telemetryJson   Json?
+  createdAt       DateTime @default(now())
+
+  branch  WorkspaceBranch  @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  project WorkspaceProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([branchId, createdAt])
+  @@index([branchId, revisionGroupId, versionNumber])
+  @@schema("workspace")
+}
+
+model MessageRevision {
+  id               String   @id @default(cuid())
+  projectId        String
+  conversationId   String
+  messageId        String
+  userId           String
+  versionNumber    Int
+  previousMarkdown String?
+  contentMarkdown  String
+  sourceAction     String   @default("user_edit")
+  sourceBranchId   String?
+  mergeRecordId    String?
+  modelEndpoint    String?
+  modelName        String?
+  personaId        String?
+  isUncensored     Boolean  @default(false)
+  createdAt        DateTime @default(now())
+
+  project WorkspaceProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, messageId, versionNumber])
+  @@index([projectId, messageId])
   @@schema("workspace")
 }

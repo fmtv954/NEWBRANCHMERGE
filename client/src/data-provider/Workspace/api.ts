@@ -13,7 +13,22 @@ export interface WorkspaceBranchDto {
   branchConversationId?: string | null;
   parentMessageId?: string | null;
   selectedQuoteText?: string | null;
+  selectionRangeJson?: {
+    startBlockId: string;
+    endBlockId: string;
+    startUtf16: number;
+    endUtf16: number;
+    quoteText: string;
+    textDigest: string;
+  } | null;
+  modelEndpoint?: string | null;
   modelName?: string | null;
+  personaId?: string | null;
+  customInstructions?: string | null;
+  responseStyle?: 'direct' | 'balanced' | 'deep' | null;
+  temperature?: number | null;
+  maxOutputTokens?: number | null;
+  originUpdated?: boolean;
   effortLevel?: string | null;
   contextTelemetryJson?: {
     strategy?: string;
@@ -23,6 +38,63 @@ export interface WorkspaceBranchDto {
     estimatedSavingsPct?: number;
   } | null;
   updatedAt: string;
+}
+
+export interface BranchCitationDto {
+  index: number;
+  evidenceItemId: string;
+  title: string;
+  url: string;
+  domain: string;
+  snippet: string;
+  engineTag?: string;
+}
+
+export interface BranchMessageDto {
+  id: string;
+  branchId: string;
+  projectId: string;
+  role: 'user' | 'assistant';
+  contentMarkdown: string;
+  revisionGroupId: string;
+  versionNumber: number;
+  isActiveVersion: boolean;
+  modelEndpoint?: string | null;
+  modelName?: string | null;
+  personaId?: string | null;
+  responseStyle?: string | null;
+  thinkingLevel?: string | null;
+  isUncensored: boolean;
+  citationsJson?: BranchCitationDto[] | null;
+  telemetryJson?: {
+    strategy?: string;
+    savingsPercentVsFullChat?: number;
+    inputTokensEst?: number;
+    outputTokensEst?: number;
+    latencyMs?: number;
+    sourcesCount?: number;
+    directCostUsd?: number;
+    keyMissing?: boolean;
+  } | null;
+  createdAt: string;
+}
+
+export interface MessageRevisionDto {
+  id: string;
+  projectId: string;
+  conversationId: string;
+  messageId: string;
+  versionNumber: number;
+  previousMarkdown?: string | null;
+  contentMarkdown: string;
+  sourceAction: string;
+  sourceBranchId?: string | null;
+  mergeRecordId?: string | null;
+  modelEndpoint?: string | null;
+  modelName?: string | null;
+  personaId?: string | null;
+  isUncensored: boolean;
+  createdAt: string;
 }
 
 export interface EvidenceItemDto {
@@ -263,7 +335,12 @@ export const useCreateWorkspaceBranchMutation = () => {
       parentConversationId?: string;
       parentMessageId?: string;
       selectedQuoteText?: string;
+      selectionRangeJson?: unknown;
+      modelEndpoint?: string;
       modelName?: string;
+      personaId?: string;
+      customInstructions?: string;
+      responseStyle?: 'direct' | 'balanced' | 'deep';
       effortLevel?: 'low' | 'medium' | 'high';
     }) =>
       request.post(`/api/workspace/projects/${payload.projectId}/branches`, payload) as Promise<{
@@ -282,16 +359,32 @@ export const useUpdateWorkspaceBranchMutation = () => {
     mutationFn: (payload: {
       branchId: string;
       projectId: string;
+      title?: string;
+      status?: 'active' | 'merged' | 'archived';
       executionMode?: 'chat' | 'work';
       contextMode?: 'smart' | 'full' | 'minimal';
       researchMode?: 'standard' | 'research_plus' | 'byok';
+      modelEndpoint?: string;
       modelName?: string;
+      personaId?: string;
+      customInstructions?: string | null;
+      responseStyle?: 'direct' | 'balanced' | 'deep';
+      temperature?: number | null;
+      maxOutputTokens?: number | null;
     }) =>
       request.patch(`/api/workspace/branches/${payload.branchId}`, {
+        title: payload.title,
+        status: payload.status,
         executionMode: payload.executionMode,
         contextMode: payload.contextMode,
         researchMode: payload.researchMode,
+        modelEndpoint: payload.modelEndpoint,
         modelName: payload.modelName,
+        personaId: payload.personaId,
+        customInstructions: payload.customInstructions,
+        responseStyle: payload.responseStyle,
+        temperature: payload.temperature,
+        maxOutputTokens: payload.maxOutputTokens,
       }),
     onSuccess: (_data, vars) => {
       void qc.invalidateQueries([QueryKeys.workspaceProject, vars.projectId]);
@@ -546,6 +639,338 @@ export const useCreateBillingCheckoutMutation = () => {
       }>,
     onSuccess: () => {
       void qc.invalidateQueries([QueryKeys.workspaceBillingSummary]);
+    },
+  });
+};
+
+// --- Rakazo Parity Live Streaming, Revisions, Context Inspector & Parallel Arena Hooks ---
+
+export const useEnsureConversationProjectMutation = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { conversationId: string; title?: string }) =>
+      request.post('/api/workspace/projects/ensure-for-conversation', payload) as Promise<{
+        project: WorkspaceProjectDetailDto;
+      }>,
+    onSuccess: (data, vars) => {
+      qc.setQueryData([QueryKeys.workspaceProject, data.project.id], data);
+      qc.setQueryData(['workspaceConversationProject', vars.conversationId], data);
+      void qc.invalidateQueries([QueryKeys.workspaceProjects]);
+    },
+  });
+};
+
+export const useConversationWorkspaceQuery = (
+  conversationId: string | null | undefined,
+  title?: string,
+) =>
+  useQuery<{ project: WorkspaceProjectDetailDto }>({
+    queryKey: ['workspaceConversationProject', conversationId],
+    queryFn: () =>
+      request.post('/api/workspace/projects/ensure-for-conversation', {
+        conversationId,
+        title,
+      }),
+    enabled: Boolean(conversationId && conversationId !== 'new'),
+    staleTime: 20_000,
+  });
+
+export const useBranchMessagesQuery = (branchId: string | null) =>
+  useQuery<{
+    branch: WorkspaceBranchDto;
+    messages: BranchMessageDto[];
+    allVersions: BranchMessageDto[];
+  }>({
+    queryKey: ['workspaceBranchMessages', branchId],
+    queryFn: () => request.get(`/api/workspace/branches/${branchId}/messages`),
+    enabled: Boolean(branchId),
+  });
+
+export const useSendBranchMessageMutation = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      branchId: string;
+      projectId: string;
+      content: string;
+      modelEndpoint?: string;
+      modelName?: string;
+      personaId?: string;
+      branchInstructions?: string;
+      responseStyle?: 'direct' | 'balanced' | 'deep';
+      thinkingLevel?: 'low' | 'medium' | 'high';
+      temperature?: number | null;
+      maxOutputTokens?: number | null;
+      webSearchMode?: 'off' | 'standard' | 'byok' | 'research_plus';
+      maxSearchOperations?: number;
+    }) =>
+      request.post(`/api/workspace/branches/${payload.branchId}/messages`, payload) as Promise<{
+        userMessage: BranchMessageDto;
+        assistantMessage: BranchMessageDto;
+        citations: BranchCitationDto[];
+      }>,
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries(['workspaceBranchMessages', vars.branchId]);
+      void qc.invalidateQueries([QueryKeys.workspaceProject, vars.projectId]);
+    },
+  });
+};
+
+export const useRegenerateBranchMessageMutation = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      branchId: string;
+      messageId: string;
+      modelEndpoint?: string;
+      modelName?: string;
+      personaId?: string;
+      responseStyle?: 'direct' | 'balanced' | 'deep';
+      thinkingLevel?: 'low' | 'medium' | 'high';
+    }) =>
+      request.post(
+        `/api/workspace/branches/${payload.branchId}/messages/${payload.messageId}/regenerate`,
+        payload,
+      ) as Promise<{
+        message: BranchMessageDto;
+        versions: BranchMessageDto[];
+      }>,
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries(['workspaceBranchMessages', vars.branchId]);
+    },
+  });
+};
+
+export const useSelectBranchMessageVersionMutation = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { branchId: string; messageId: string }) =>
+      request.post(
+        `/api/workspace/branches/${payload.branchId}/messages/${payload.messageId}/select-version`,
+        {},
+      ),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries(['workspaceBranchMessages', vars.branchId]);
+    },
+  });
+};
+
+export const useBranchContextPreviewQuery = (branchId: string | null, enabled = false) =>
+  useQuery<{
+    branchId: string;
+    contextMode: string;
+    originUpdated: boolean;
+    modelEndpoint: string;
+    modelName: string;
+    persona: { id: string; name: string; tagline: string };
+    branchInstructions: string | null;
+    projectInstructions: string | null;
+    governor: {
+      strategy: string;
+      messages: Array<{ role: string; content: string }>;
+      telemetry: {
+        rawMainTokens: number;
+        assembledInputTokens: number;
+        estimatedEffectiveBilledTokens: number;
+        estimatedSavingsPct: number;
+      };
+    };
+  }>({
+    queryKey: ['workspaceBranchContextPreview', branchId],
+    queryFn: () => request.get(`/api/workspace/branches/${branchId}/context-preview`),
+    enabled: Boolean(branchId && enabled),
+  });
+
+export const usePromoteBranchInstructionsMutation = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { branchId: string; projectId: string }) =>
+      request.post(`/api/workspace/branches/${payload.branchId}/promote-instructions`, {}),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries(['workspaceBranchContextPreview', vars.branchId]);
+      void qc.invalidateQueries([QueryKeys.workspaceProject, vars.projectId]);
+    },
+  });
+};
+
+export const useSyncBranchOriginMutation = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      branchId: string;
+      projectId: string;
+      conversationId?: string | null;
+    }) => request.post(`/api/workspace/branches/${payload.branchId}/sync-origin`, {}),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries(['workspaceBranchContextPreview', vars.branchId]);
+      void qc.invalidateQueries([QueryKeys.workspaceProject, vars.projectId]);
+      if (vars.conversationId) {
+        void qc.invalidateQueries(['workspaceConversationProject', vars.conversationId]);
+      }
+    },
+  });
+};
+
+export const useMessageRevisionsQuery = (messageId: string | null | undefined, enabled = true) =>
+  useQuery<{
+    revisions: MessageRevisionDto[];
+    undoableMerge: { id: string; branchId?: string | null; createdAt: string } | null;
+    hadUncensoredMerge: boolean;
+  }>({
+    queryKey: ['workspaceMessageRevisions', messageId],
+    queryFn: () => request.get(`/api/workspace/messages/${messageId}/revisions`),
+    enabled: Boolean(messageId && enabled),
+    staleTime: 15_000,
+  });
+
+export const useSaveMessageRevisionMutation = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      messageId: string;
+      projectId: string;
+      conversationId: string;
+      updatedMarkdown: string;
+      sourceAction?: 'user_edit' | 'branch_merge' | 'regenerate' | 'undo';
+    }) =>
+      request.post(`/api/workspace/messages/${payload.messageId}/revisions`, payload) as Promise<{
+        revisions: MessageRevisionDto[];
+      }>,
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries(['workspaceMessageRevisions', vars.messageId]);
+      void qc.invalidateQueries([QueryKeys.messages, vars.conversationId]);
+      void qc.invalidateQueries(['workspaceConversationProject', vars.conversationId]);
+    },
+  });
+};
+
+export const useRestoreMessageRevisionMutation = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { messageId: string; revisionId: string; conversationId: string }) =>
+      request.post(
+        `/api/workspace/messages/${payload.messageId}/revisions/${payload.revisionId}/restore`,
+        {},
+      ) as Promise<{ restoredMarkdown: string; revisions: MessageRevisionDto[] }>,
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries(['workspaceMessageRevisions', vars.messageId]);
+      void qc.invalidateQueries([QueryKeys.messages, vars.conversationId]);
+    },
+  });
+};
+
+export const useRegenerateMainMessageMutation = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      messageId: string;
+      projectId: string;
+      conversationId: string;
+      modelEndpoint: string;
+      modelName: string;
+      personaId?: string;
+      thinkingLevel?: 'low' | 'medium' | 'high';
+    }) =>
+      request.post(`/api/workspace/messages/${payload.messageId}/regenerate`, payload) as Promise<{
+        updatedMarkdown: string;
+        isUncensored: boolean;
+        isRefusal: boolean;
+        revisions: MessageRevisionDto[];
+      }>,
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries(['workspaceMessageRevisions', vars.messageId]);
+      void qc.invalidateQueries([QueryKeys.messages, vars.conversationId]);
+    },
+  });
+};
+
+export const useExecuteMergeStrategyMutation = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      projectId: string;
+      branchId?: string | null;
+      targetConversationId: string;
+      targetMessageId: string;
+      strategy: 'replace' | 'insert_before' | 'insert_after' | 'append' | 'manual' | 'ai_assisted';
+      incomingMarkdown: string;
+      manualDraftMarkdown?: string;
+      baseMainMarkdown?: string;
+      selectionRange?: {
+        startBlockId?: string;
+        endBlockId?: string;
+        startUtf16: number;
+        endUtf16: number;
+        quoteText: string;
+        textDigest?: string;
+      } | null;
+      conflictResolution?: {
+        choice: 'keep_main' | 'use_branch' | 'edit_result';
+        editedText?: string;
+      };
+      archiveBranch?: boolean;
+      previewOnly?: boolean;
+    }) =>
+      request.post('/api/workspace/merges/execute-strategy', payload) as Promise<{
+        status: 'clean' | 'relocated_clean' | 'conflict';
+        originalMainMarkdown?: string;
+        previewMarkdown?: string;
+        updatedMarkdown?: string;
+        conflictItem?: {
+          itemId: string;
+          label: string;
+          baseText: string | null;
+          mainText: string | null;
+          branchText: string | null;
+        } | null;
+        mergeRecord?: MergeRecordDto;
+      }>,
+    onSuccess: (_data, vars) => {
+      if (!vars.previewOnly) {
+        void qc.invalidateQueries(['workspaceMessageRevisions', vars.targetMessageId]);
+        void qc.invalidateQueries([QueryKeys.messages, vars.targetConversationId]);
+        void qc.invalidateQueries(['workspaceConversationProject', vars.targetConversationId]);
+        void qc.invalidateQueries([QueryKeys.workspaceProject, vars.projectId]);
+      }
+    },
+  });
+};
+
+export const useParallelArenaCompareMutation = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      projectId: string;
+      branchId?: string | null;
+      promptText: string;
+      personaId?: string;
+      webSearchMode?: 'off' | 'standard';
+      models: Array<{
+        trackId: string;
+        endpoint: string;
+        modelId: string;
+        displayName?: string;
+      }>;
+      analysisMode?: 'none' | 'FACE_OFF' | 'MIND_MELD';
+    }) =>
+      request.post('/api/workspace/arena/compare-run', payload) as Promise<{
+        evaluationId: string;
+        tracks: Array<{
+          trackId: string;
+          endpoint: string;
+          modelId: string;
+          displayName: string;
+          responseText: string;
+          isUncensored: boolean;
+          keyMissing: boolean;
+          latencyMs: number;
+          outputTokensEst: number;
+        }>;
+        differenceAnalysisMarkdown?: string | null;
+        mindMeldMarkdown?: string | null;
+      }>,
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries([QueryKeys.workspaceProject, vars.projectId]);
     },
   });
 };

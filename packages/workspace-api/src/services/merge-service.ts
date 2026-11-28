@@ -7,11 +7,20 @@ import {
   computeTableCellThreeWayDiff,
   computeThreeWayDiff,
   computeUndoMerge,
+  detectAnchorConflictOrRelocate,
+  isUncensoredModel,
   parseMarkdownTableCells,
   parseMarkdownToCanonicalBlocks,
+  placeMergeText,
 } from '@librechat/workspace-core';
-import type { ItemMergeBaseline, MergeResolutionDecision } from '@librechat/workspace-core';
+import type {
+  ItemMergeBaseline,
+  MergeResolutionDecision,
+  PlacementStrategy,
+  SelectionBlockRange,
+} from '@librechat/workspace-core';
 import { getWorkspacePrisma } from '@librechat/workspace-db';
+import { executeUnifiedModelCall } from './llm-execution-service.js';
 import type { AuthenticatedWorkspaceRequest, LibreChatBridgeDeps } from '../types.js';
 
 function parsePriorBaselines(raw: unknown): Map<string, ItemMergeBaseline> {
@@ -718,7 +727,10 @@ export function mountMergeAndArenaRoutes(router: Router, deps: LibreChatBridgeDe
           return;
         }
 
-        if (mergeRec.mergeTarget === 'replace_selection') {
+        if (
+          mergeRec.mergeTarget === 'replace_selection' ||
+          mergeRec.mergeTarget === 'in_place_strategy'
+        ) {
           if (snapshot.canvasBlockId && typeof snapshot.previousText === 'string') {
             await prisma.$transaction([
               prisma.canvasBlock.update({
@@ -739,7 +751,27 @@ export function mountMergeAndArenaRoutes(router: Router, deps: LibreChatBridgeDe
               where: { id: mergeRec.id },
               data: { undoneAt: new Date(), undoneByUserId: userId },
             });
-            res.status(200).json({ undone: true });
+            const revCount = await prisma.messageRevision.count({
+              where: { messageId: snapshot.messageId, userId },
+            });
+            await prisma.messageRevision.create({
+              data: {
+                projectId: mergeRec.projectId,
+                conversationId: mergeRec.targetConversationId ?? '',
+                messageId: snapshot.messageId,
+                userId,
+                versionNumber: revCount + 1,
+                previousMarkdown: null,
+                contentMarkdown: snapshot.previousText,
+                sourceAction: 'undo',
+                mergeRecordId: mergeRec.id,
+              },
+            });
+            res.status(200).json({
+              undone: true,
+              restoredMessageId: snapshot.messageId,
+              restoredText: snapshot.previousText,
+            });
             return;
           }
         }
@@ -924,4 +956,263 @@ export function mountMergeAndArenaRoutes(router: Router, deps: LibreChatBridgeDe
       res.status(500).json({ error: 'Failed to run Face/Off or Mind/Meld evaluation' });
     }
   });
+
+  // 7. Rakazo 6-Mode In-Place Merge Strategy Engine (`previewOnly: true | false`)
+  // Updates Main's target message IN PLACE (v1 -> v2) with 3-way relocation, inline conflict diff,
+  // optional AI Blend, and 1-click inline Undo — zero appended clutter messages!
+  router.post(
+    '/merges/execute-strategy',
+    async (req: AuthenticatedWorkspaceRequest, res: Response) => {
+      const schema = z.object({
+        projectId: z.string().min(1),
+        branchId: z.string().optional(),
+        targetConversationId: z.string().min(1),
+        targetMessageId: z.string().min(1),
+        strategy: z.enum([
+          'replace',
+          'insert_before',
+          'insert_after',
+          'append',
+          'manual',
+          'ai_assisted',
+        ]),
+        incomingMarkdown: z.string().min(1),
+        manualDraftMarkdown: z.string().optional(),
+        baseMainMarkdown: z.string().optional(),
+        selectionRange: z
+          .object({
+            startBlockId: z.string().default('b0'),
+            endBlockId: z.string().default('b0'),
+            startUtf16: z.number().int().nonnegative(),
+            endUtf16: z.number().int().nonnegative(),
+            quoteText: z.string(),
+            textDigest: z.string().default(''),
+          })
+          .nullable()
+          .optional(),
+        conflictResolution: z
+          .object({
+            choice: z.enum(['keep_main', 'use_branch', 'edit_result']),
+            editedText: z.string().optional(),
+          })
+          .optional(),
+        archiveBranch: z.boolean().default(false),
+        previewOnly: z.boolean().default(false),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res
+          .status(400)
+          .json({ error: 'Invalid execute-strategy payload', details: parsed.error.flatten() });
+        return;
+      }
+
+      try {
+        const prisma = getWorkspacePrisma();
+        const userId = req.workspaceUser!.id;
+        const [project, branch, targetMsg] = await Promise.all([
+          prisma.workspaceProject.findFirst({ where: { id: parsed.data.projectId, userId } }),
+          parsed.data.branchId
+            ? prisma.workspaceBranch.findFirst({ where: { id: parsed.data.branchId, userId } })
+            : Promise.resolve(null),
+          deps.getMessageById(userId, parsed.data.targetMessageId),
+        ]);
+        if (!project) {
+          res.status(404).json({ error: 'Project not found' });
+          return;
+        }
+        if (!targetMsg) {
+          res.status(404).json({ error: 'Target Main message not found' });
+          return;
+        }
+
+        const currentMainMarkdown = targetMsg.text ?? '';
+        const storedRange = (branch?.selectionRangeJson ?? null) as SelectionBlockRange | null;
+        const effectiveSelection: SelectionBlockRange | null =
+          parsed.data.selectionRange ??
+          storedRange ??
+          (branch?.selectedQuoteText
+            ? {
+                startBlockId: 'b0',
+                endBlockId: 'b0',
+                startUtf16: 0,
+                endUtf16: branch.selectedQuoteText.length,
+                quoteText: branch.selectedQuoteText,
+                textDigest: '',
+              }
+            : null);
+
+        let check = detectAnchorConflictOrRelocate({
+          baseMarkdown: parsed.data.baseMainMarkdown,
+          currentMainMarkdown,
+          incomingBranchMarkdown: parsed.data.incomingMarkdown,
+          strategy: parsed.data.strategy as PlacementStrategy,
+          selection: effectiveSelection,
+        });
+
+        let resolvedMarkdown = check.previewMarkdown;
+
+        if (parsed.data.strategy === 'manual' && parsed.data.manualDraftMarkdown !== undefined) {
+          resolvedMarkdown = parsed.data.manualDraftMarkdown;
+        } else if (parsed.data.strategy === 'ai_assisted') {
+          const blendEndpoint = branch?.modelEndpoint ?? 'openAI';
+          const blendModel = branch?.modelName ?? 'gpt-4.1';
+          const blendOut = await executeUnifiedModelCall({
+            deps,
+            userId,
+            endpoint: blendEndpoint,
+            modelId: blendModel,
+            systemPrompt:
+              'You are a precision document editor. Seamlessly integrate the Incoming Branch Material into the Original Main Response around the highlighted anchor without losing surrounding sections, tables, or citations. Return ONLY the complete updated Markdown document.',
+            messages: [
+              {
+                role: 'user',
+                content: [
+                  `Original Main Response:\n${currentMainMarkdown}`,
+                  effectiveSelection?.quoteText
+                    ? `Highlighted Anchor:\n${effectiveSelection.quoteText}`
+                    : '',
+                  `Incoming Branch Material:\n${parsed.data.incomingMarkdown}`,
+                ]
+                  .filter(Boolean)
+                  .join('\n\n---\n\n'),
+              },
+            ],
+          });
+          resolvedMarkdown = blendOut.keyMissing
+            ? placeMergeText(
+                currentMainMarkdown,
+                parsed.data.incomingMarkdown,
+                'insert_after',
+                effectiveSelection,
+              )
+            : blendOut.text;
+        } else if (check.status === 'conflict' && parsed.data.conflictResolution) {
+          const resChoice = parsed.data.conflictResolution;
+          if (resChoice.choice === 'keep_main') {
+            resolvedMarkdown = currentMainMarkdown;
+          } else if (resChoice.choice === 'edit_result' && resChoice.editedText !== undefined) {
+            resolvedMarkdown = resChoice.editedText;
+          } else {
+            resolvedMarkdown = check.previewMarkdown;
+          }
+          check = { ...check, status: 'relocated_clean', conflictItem: null };
+        } else if (parsed.data.manualDraftMarkdown !== undefined && !parsed.data.previewOnly) {
+          // User further refined the preview inside MergeBranchModal's 92vh BlockNote Studio before clicking Merge!
+          resolvedMarkdown = parsed.data.manualDraftMarkdown;
+        }
+
+        if (parsed.data.previewOnly) {
+          res.status(200).json({
+            status: check.status,
+            originalMainMarkdown: currentMainMarkdown,
+            previewMarkdown: resolvedMarkdown,
+            conflictItem: check.conflictItem,
+          });
+          return;
+        }
+
+        await deps.updateMessageText(userId, parsed.data.targetMessageId, resolvedMarkdown);
+
+        const branchUncensored = branch
+          ? isUncensoredModel(branch.modelEndpoint ?? 'openAI', branch.modelName ?? '')
+          : false;
+
+        const applied = await prisma.$transaction(async (tx) => {
+          const existingRevCount = await tx.messageRevision.count({
+            where: { messageId: parsed.data.targetMessageId, userId },
+          });
+          if (existingRevCount === 0 && currentMainMarkdown.trim()) {
+            await tx.messageRevision.create({
+              data: {
+                projectId: project.id,
+                conversationId: parsed.data.targetConversationId,
+                messageId: parsed.data.targetMessageId,
+                userId,
+                versionNumber: 1,
+                contentMarkdown: currentMainMarkdown,
+                sourceAction: 'user_edit',
+              },
+            });
+          }
+
+          const mergeRec = await tx.mergeRecord.create({
+            data: {
+              projectId: project.id,
+              branchId: branch?.id ?? null,
+              userId,
+              mergeTarget: 'in_place_strategy',
+              targetConversationId: parsed.data.targetConversationId,
+              targetMessageId: parsed.data.targetMessageId,
+              appliedItemsJson: [
+                {
+                  itemId: parsed.data.targetMessageId,
+                  previousMainText: currentMainMarkdown,
+                  resolvedText: resolvedMarkdown,
+                  strategy: parsed.data.strategy,
+                },
+              ],
+              previousSnapshotJson: {
+                messageId: parsed.data.targetMessageId,
+                previousText: currentMainMarkdown,
+              },
+            },
+          });
+
+          const nextVer =
+            (await tx.messageRevision.count({
+              where: { messageId: parsed.data.targetMessageId, userId },
+            })) + 1;
+
+          const rev = await tx.messageRevision.create({
+            data: {
+              projectId: project.id,
+              conversationId: parsed.data.targetConversationId,
+              messageId: parsed.data.targetMessageId,
+              userId,
+              versionNumber: nextVer,
+              previousMarkdown: currentMainMarkdown,
+              contentMarkdown: resolvedMarkdown,
+              sourceAction: 'branch_merge',
+              sourceBranchId: branch?.id ?? null,
+              mergeRecordId: mergeRec.id,
+              modelEndpoint: branch?.modelEndpoint ?? null,
+              modelName: branch?.modelName ?? null,
+              isUncensored: branchUncensored,
+            },
+          });
+
+          if (branch) {
+            await tx.workspaceBranch.update({
+              where: { id: branch.id },
+              data: { status: parsed.data.archiveBranch ? 'archived' : 'merged' },
+            });
+          }
+
+          // Mark other active sibling branches forked from this same Main message with `originUpdated: true`
+          await tx.workspaceBranch.updateMany({
+            where: {
+              projectId: project.id,
+              parentMessageId: parsed.data.targetMessageId,
+              status: 'active',
+              ...(branch ? { id: { not: branch.id } } : {}),
+            },
+            data: { originUpdated: true },
+          });
+
+          return { mergeRec, rev };
+        });
+
+        res.status(200).json({
+          status: check.status,
+          updatedMarkdown: resolvedMarkdown,
+          mergeRecord: applied.mergeRec,
+          revision: applied.rev,
+        });
+      } catch (error) {
+        deps.logger?.error?.('[workspace] POST /merges/execute-strategy error:', error);
+        res.status(500).json({ error: 'Failed to execute merge strategy' });
+      }
+    },
+  );
 }
