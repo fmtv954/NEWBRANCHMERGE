@@ -31,6 +31,9 @@
   "dependencies": {
     "@ariakit/react": "^0.4.29",
     "@ariakit/react-components": "^0.1.2",
+    "@blocknote/core": "^0.57.0",
+    "@blocknote/react": "^0.57.0",
+    "@blocknote/shadcn": "^0.57.0",
     "@codesandbox/sandpack-react": "^2.19.10",
     "@dicebear/collection": "^9.4.3",
     "@dicebear/core": "^9.4.3",
@@ -39,6 +42,7 @@
     "@hyperdx/otel-web-session-recorder": "2.0.0",
     "@librechat/chat": "*",
     "@librechat/client": "*",
+    "@librechat/workspace-core": "*",
     "@marsidev/react-turnstile": "^1.1.0",
     "@mcp-ui/client": "^5.7.0",
     "@modelcontextprotocol/ext-apps": "^1.7.4",

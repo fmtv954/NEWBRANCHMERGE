@@ -1,0 +1,59 @@
+{
+  "name": "@librechat/workspace-api",
+  "version": "0.1.0",
+  "description": "TypeScript Express routers, WebSocket upgrade server, merge/evidence/export/research/billing services for the Branch + Canvas Workspace",
+  "type": "commonjs",
+  "main": "dist/index.cjs",
+  "types": "./dist/index.d.cts",
+  "exports": {
+    ".": {
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "clean": "rimraf dist",
+    "build": "npm run clean && tsdown",
+    "typecheck": "node ../../scripts/typecheck.mts",
+    "test": "jest --coverage=false --runInBand",
+    "test:ci": "jest --ci --coverage=false --runInBand"
+  },
+  "dependencies": {
+    "@librechat/workspace-core": "*",
+    "@librechat/workspace-db": "*",
+    "@mozilla/readability": "^0.6.0",
+    "docx": "^9.16.1",
+    "image-size": "^2.2.0",
+    "jsdom": "^26.1.0",
+    "marked": "^15.0.7",
+    "stripe": "^23.2.0",
+    "ws": "^8.21.0",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "@babel/preset-env": "^7.29.5",
+    "@babel/preset-typescript": "^7.21.0",
+    "@playwright/test": "^1.62.1",
+    "@types/express": "^5.0.0",
+    "@types/jest": "^29.5.2",
+    "@types/jsdom": "^21.1.7",
+    "@types/node": "^24.12.4",
+    "@types/supertest": "^7.2.0",
+    "@types/ws": "^8.18.0",
+    "jest": "^30.2.0",
+    "jszip": "^3.10.1",
+    "rimraf": "^6.1.3",
+    "supertest": "^7.1.0",
+    "tsdown": "^0.22.2",
+    "typescript": "^5.9.3"
+  },
+  "license": "MIT"
+}

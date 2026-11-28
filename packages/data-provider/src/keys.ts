@@ -132,6 +132,14 @@ export enum QueryKeys {
   agentQueuedTurns = 'agentQueuedTurns',
   /* Combined Pinned-section display order (favorites + pinned chats) */
   pinnedOrder = 'pinnedOrder',
+  /* Branch + Canvas Research Workspace */
+  workspaceProjects = 'workspaceProjects',
+  workspaceProject = 'workspaceProject',
+  workspaceCanvasProvenance = 'workspaceCanvasProvenance',
+  workspaceTransparency = 'workspaceTransparency',
+  workspaceBillingSummary = 'workspaceBillingSummary',
+  workspaceCompanionDevices = 'workspaceCompanionDevices',
+  workspaceResearchSettings = 'workspaceResearchSettings',
 }
 
 // Dynamic query keys that require parameters

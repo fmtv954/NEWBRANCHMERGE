@@ -1,0 +1,49 @@
+{
+  "name": "@librechat/local-companion",
+  "version": "0.1.0",
+  "description": "Local companion daemon managing isolated 127.0.0.1 SearXNG (uv venv + 30m idle stop), Readability reader, and SSRF-proxied Restricted Playwright MCP",
+  "type": "module",
+  "main": "dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "bin": {
+    "workspace-companion": "./dist/cli.mjs"
+  },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "clean": "rimraf dist",
+    "build": "npm run clean && tsdown",
+    "typecheck": "node ../../scripts/typecheck.mts",
+    "test": "jest --coverage=false --runInBand",
+    "test:ci": "jest --ci --coverage=false --runInBand"
+  },
+  "dependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "@playwright/mcp": "^0.0.86",
+    "jsdom": "^26.1.0",
+    "ws": "^8.21.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@babel/preset-env": "^7.29.5",
+    "@babel/preset-typescript": "^7.21.0",
+    "@types/jest": "^29.5.2",
+    "@types/jsdom": "^21.1.7",
+    "@types/node": "^24.12.4",
+    "@types/ws": "^8.18.0",
+    "jest": "^30.2.0",
+    "rimraf": "^6.1.3",
+    "tsdown": "^0.22.2",
+    "typescript": "^5.9.3"
+  },
+  "license": "MIT"
+}

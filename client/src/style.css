@@ -3,6 +3,7 @@
  * package and @shadcn/lint's token checking. Imported from source rather than from the built
  * package so a lint or CI run needs no prior build. */
 @import '../../packages/client/src/theme/tokens.css';
+@source '../../node_modules/@blocknote/shadcn';
 @config '../tailwind.config.cjs';
 
 /* Close the legacy palette scales only inside this repository. */

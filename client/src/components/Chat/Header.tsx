@@ -11,6 +11,7 @@ import {
 } from 'librechat-data-provider';
 import { OpenSidebar, PresetsMenu, NewChat, HeaderMenu } from './Menus';
 import { TemporaryChat, TemporaryChatIndicator } from './TemporaryChat';
+import { WorkspaceHeaderTrigger } from '~/components/Workspace';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import ModelSelector from './Menus/Endpoints/ModelSelector';
 import { BackgroundTasksButton } from './BackgroundTasks';
@@ -157,6 +158,7 @@ function Header({
           />
         )}
         <div className={cn('items-center gap-2', isSmallScreen ? 'hidden' : 'flex')}>
+          <WorkspaceHeaderTrigger />
           {trace.show && <TraceButton onClick={trace.open} />}
           <ExportAndShareMenu
             isSharedButtonEnabled={startupConfig?.sharedLinksEnabled ?? false}

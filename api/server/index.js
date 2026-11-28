@@ -313,6 +313,7 @@ const startServer = async () => {
   /* Route modules build their rate limiters as they load, so they load only after the
    * startup checks have applied `rateLimits` from librechat.yaml. */
   const routes = require('./routes');
+  await routes.workspace.initializeWorkspace();
 
   const indexPath = path.join(appConfig.paths.dist, 'index.html');
   let indexHTML = fs.readFileSync(indexPath, 'utf8');
@@ -389,6 +390,12 @@ const startServer = async () => {
   app.use('/api/agents/chat', agentStartupIngressMiddleware);
   app.use(metricsMiddleware);
   app.use(noIndex);
+  /* Stripe webhook signature verification requires raw Buffer payload prior to express.json() */
+  app.post(
+    '/api/workspace/billing/webhook',
+    express.raw({ type: 'application/json', limit: '512kb' }),
+    routes.workspace.webhookHandler,
+  );
   app.use(excludeRumBodyParser(express.json({ limit: '3mb' })));
   app.use(excludeRumBodyParser(express.urlencoded({ extended: true, limit: '3mb' })));
   app.use(handleJsonParseError);
@@ -504,6 +511,7 @@ const startServer = async () => {
   app.use('/api/tags', routes.tags);
   app.use('/api/mcp', routes.mcp);
   app.use('/api/rum', routes.rum);
+  app.use('/api/workspace', routes.workspace);
 
   app.use('/metrics', metricsRouter);
 
@@ -604,6 +612,7 @@ const startServer = async () => {
   });
 
   configureServerTimeouts(server);
+  routes.workspace.attachCompanionWebSocketServer(server);
   logger.info('HTTP server timeout configuration', {
     keepAliveTimeout: server.keepAliveTimeout,
     keepAliveTimeoutBuffer: server.keepAliveTimeoutBuffer,

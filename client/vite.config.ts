@@ -500,6 +500,15 @@ export default defineConfig(({ command }) => ({
                     return 'export-tools';
                   }
 
+                  // Let Rolldown split Canvas dependencies at the editor's lazy import.
+                  if (
+                    /\/node_modules\/(?:@blocknote\/|@tiptap\/|@base-ui\/|prosemirror-)/.test(
+                      normalizedId,
+                    )
+                  ) {
+                    return null;
+                  }
+
                   // Everything else falls into a generic vendor chunk.
                   return 'vendor';
                 }

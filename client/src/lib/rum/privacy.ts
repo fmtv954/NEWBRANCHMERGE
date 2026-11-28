@@ -40,6 +40,9 @@ const CREDENTIAL_ROUTES = [
   /\/api\/channels\/workspaces\/connect\/?$/i,
   /\/api\/channels\/links\/(?:preview|accept)\/?$/i,
   /\/api\/agents\/[^/]+\/channels\/[^/]+\/?$/i,
+  /\/api\/workspace\/companion\/pairings\/?$/i,
+  /\/api\/workspace\/auth\/run-token\/?$/i,
+  /\/api\/workspace\/research\/keys(?:\/|$)/i,
 ];
 
 /** Match the request URL, not the current page, so buffered auth calls stay protected. */

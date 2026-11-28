@@ -1,0 +1,422 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["multiSchema"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("WORKSPACE_DATABASE_URL")
+  schemas  = ["workspace"]
+}
+
+model WorkspaceProject {
+  id                  String   @id @default(cuid())
+  userId              String
+  title               String
+  description         String?
+  instructions        String?
+  mainConversationId  String?
+  defaultResearchMode String   @default("standard")
+  defaultContextMode  String   @default("smart")
+  isSampleProject     Boolean  @default(false)
+  archivedAt          DateTime?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  branches         WorkspaceBranch[]
+  annotations      PassageAnnotation[]
+  canvases         CanvasDocument[]
+  derivedDocuments DerivedDocument[]
+  evidenceItems    EvidenceItem[]
+  mergeRecords     MergeRecord[]
+  evaluationRuns   EvaluationRun[]
+  researchRuns     ResearchRun[]
+
+  @@index([userId, updatedAt])
+  @@index([mainConversationId])
+  @@schema("workspace")
+}
+
+model WorkspaceBranch {
+  id                      String   @id @default(cuid())
+  projectId               String
+  userId                  String
+  title                   String
+  status                  String   @default("active")
+  executionMode           String   @default("chat")
+  contextMode             String   @default("smart")
+  researchMode            String   @default("standard")
+  parentConversationId    String?
+  branchConversationId    String?
+  parentMessageId         String?
+  selectedQuoteText       String?
+  selectionRangeJson      Json?
+  modelName               String?
+  effortLevel             String?
+  contextTelemetryJson    Json?
+  priorMergeBaselinesJson Json?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  project        WorkspaceProject    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  annotations    PassageAnnotation[]
+  mergeRecords   MergeRecord[]
+  evaluationRuns EvaluationRun[]
+  researchRuns   ResearchRun[]
+
+  @@index([projectId, createdAt])
+  @@index([userId, status])
+  @@index([branchConversationId])
+  @@schema("workspace")
+}
+
+model PassageAnnotation {
+  id                 String   @id @default(cuid())
+  projectId          String
+  userId             String
+  conversationId     String
+  messageId          String
+  branchId           String?
+  quoteText          String
+  noteText           String
+  colorTag           String   @default("amber")
+  selectionRangeJson Json?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  project WorkspaceProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  branch  WorkspaceBranch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, conversationId, messageId])
+  @@schema("workspace")
+}
+
+model CanvasDocument {
+  id                  String   @id @default(cuid())
+  projectId           String
+  userId              String
+  title               String
+  version             Int      @default(1)
+  contentSnapshotJson Json?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  project          WorkspaceProject  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  blocks           CanvasBlock[]
+  derivedDocuments DerivedDocument[]
+
+  @@index([projectId, updatedAt])
+  @@schema("workspace")
+}
+
+model CanvasBlock {
+  id              String   @id @default(cuid())
+  canvasId        String
+  stableBlockId   String
+  blockType       String
+  orderIndex      Int
+  canonicalText   String
+  contentJson     Json?
+  tableCellsJson  Json?
+  sourceBranchId  String?
+  sourceMessageId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  canvas        CanvasDocument        @relation(fields: [canvasId], references: [id], onDelete: Cascade)
+  revisions     CanvasBlockRevision[]
+  evidenceLinks EvidenceLink[]
+
+  @@unique([canvasId, stableBlockId])
+  @@index([canvasId, orderIndex])
+  @@schema("workspace")
+}
+
+model CanvasBlockRevision {
+  id                  String   @id @default(cuid())
+  blockId             String
+  revisionNumber      Int
+  previousText        String?
+  nextText            String
+  previousContentJson Json?
+  nextContentJson     Json?
+  actorUserId         String
+  mergeRecordId       String?
+  createdAt           DateTime @default(now())
+
+  block CanvasBlock @relation(fields: [blockId], references: [id], onDelete: Cascade)
+
+  @@index([blockId, revisionNumber])
+  @@schema("workspace")
+}
+
+model DerivedDocument {
+  id               String   @id @default(cuid())
+  projectId        String
+  canvasId         String?
+  userId           String
+  title            String
+  templateKind     String
+  markdownContent  String
+  sectionsJson     Json
+  staleSectionIds  String[] @default([])
+  upstreamBlockIds String[] @default([])
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  project WorkspaceProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  canvas  CanvasDocument?  @relation(fields: [canvasId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, updatedAt])
+  @@schema("workspace")
+}
+
+model EvidenceItem {
+  id                 String    @id @default(cuid())
+  projectId          String
+  userId             String
+  title              String
+  url                String?
+  domain             String?
+  excerpt            String
+  claimText          String?
+  supportStatus      String    @default("supported")
+  confidence         Float     @default(0.8)
+  publishedAt        DateTime?
+  retrievedAt        DateTime  @default(now())
+  freshnessExpiresAt DateTime?
+  providerKind       String    @default("searxng")
+  engineTag          String?
+  rawMetadataJson    Json?
+  createdAt          DateTime  @default(now())
+
+  project WorkspaceProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  links   EvidenceLink[]
+
+  @@index([projectId, supportStatus])
+  @@index([url])
+  @@schema("workspace")
+}
+
+model EvidenceLink {
+  id               String   @id @default(cuid())
+  evidenceItemId   String
+  canvasBlockId    String?
+  messageId        String?
+  cellPath         String?
+  inlineCitationId String?
+  relationship     String   @default("supports")
+  note             String?
+  createdAt        DateTime @default(now())
+
+  evidenceItem EvidenceItem @relation(fields: [evidenceItemId], references: [id], onDelete: Cascade)
+  canvasBlock  CanvasBlock? @relation(fields: [canvasBlockId], references: [id], onDelete: Cascade)
+
+  @@index([canvasBlockId, cellPath])
+  @@index([inlineCitationId])
+  @@index([messageId])
+  @@schema("workspace")
+}
+
+model MergeRecord {
+  id                       String    @id @default(cuid())
+  projectId                String
+  branchId                 String?
+  userId                   String
+  mergeTarget              String
+  targetConversationId     String?
+  targetMessageId          String?
+  targetCanvasId           String?
+  appliedItemsJson         Json
+  previousSnapshotJson     Json
+  affectedDependenciesJson Json?
+  undoneAt                 DateTime?
+  undoneByUserId           String?
+  createdAt                DateTime  @default(now())
+
+  project WorkspaceProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  branch  WorkspaceBranch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, createdAt])
+  @@schema("workspace")
+}
+
+model EvaluationRun {
+  id                  String   @id @default(cuid())
+  projectId           String
+  branchId            String?
+  userId              String
+  kind                String
+  promptText          String
+  criteriaJson        Json
+  judgeModel          String?
+  candidatesJson      Json
+  scoresJson          Json?
+  synthesizedMarkdown String?
+  promotedTarget      String?
+  createdAt           DateTime @default(now())
+
+  project WorkspaceProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  branch  WorkspaceBranch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, createdAt])
+  @@schema("workspace")
+}
+
+model WorkspaceBillingAccount {
+  id                       String    @id @default(cuid())
+  userId                   String    @unique
+  planTier                 String    @default("free")
+  stripeCustomerId         String?   @unique
+  stripeSubscriptionId     String?   @unique
+  subscriptionStatus       String    @default("none")
+  currentPeriodEnd         DateTime?
+  cancelAtPeriodEnd        Boolean   @default(false)
+  desktopLicenseKey        String?   @unique
+  desktopUpdatesValidUntil DateTime?
+  starterCreditGrantedAt   DateTime?
+  starterGrantIpHash       String?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  wallet ResearchPlusWallet?
+
+  @@schema("workspace")
+}
+
+model ResearchPlusWallet {
+  id                     String   @id @default(cuid())
+  billingAccountId       String   @unique
+  userId                 String   @unique
+  balanceMicros          BigInt   @default(0)
+  heldMicros             BigInt   @default(0)
+  lifetimeCreditedMicros BigInt   @default(0)
+  lifetimeSpentMicros    BigInt   @default(0)
+  updatedAt              DateTime @updatedAt
+
+  billingAccount WorkspaceBillingAccount @relation(fields: [billingAccountId], references: [id], onDelete: Cascade)
+  ledgerEntries  WalletLedgerEntry[]
+  holds          WalletHold[]
+
+  @@schema("workspace")
+}
+
+model WalletLedgerEntry {
+  id                 String   @id @default(cuid())
+  walletId           String
+  entryKind          String
+  amountMicros       BigInt
+  balanceAfterMicros BigInt
+  paymentIntentId    String?  @unique
+  checkoutSessionId  String?  @unique
+  holdId             String?
+  description        String
+  createdAt          DateTime @default(now())
+
+  wallet ResearchPlusWallet @relation(fields: [walletId], references: [id], onDelete: Cascade)
+
+  @@index([walletId, createdAt])
+  @@schema("workspace")
+}
+
+model WalletHold {
+  id                   String   @id @default(cuid())
+  walletId             String
+  operationKey         String   @unique
+  operationKind        String
+  billingRoute         String
+  heldMicros           BigInt
+  supplierCostMicros   BigInt?
+  customerChargeMicros BigInt?
+  settledMicros        BigInt?
+  providerRequestId    String?
+  status               String   @default("held")
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  wallet ResearchPlusWallet @relation(fields: [walletId], references: [id], onDelete: Cascade)
+
+  @@index([walletId, status])
+  @@schema("workspace")
+}
+
+model PricingRateCard {
+  id                  String   @id @default(cuid())
+  operationKind       String   @unique
+  displayName         String
+  wholesaleCostMicros BigInt
+  retailChargeMicros  BigInt
+  marginBps           Int      @default(6667)
+  unitLabel           String   @default("per_call")
+  active              Boolean  @default(true)
+  updatedAt           DateTime @updatedAt
+
+  @@schema("workspace")
+}
+
+model ResearchRun {
+  id                  String    @id @default(cuid())
+  projectId           String?
+  branchId            String?
+  userId              String
+  queryText           String
+  researchMode        String    @default("standard")
+  billingRoute        String    @default("standard_free")
+  status              String    @default("running")
+  loopOperationsUsed  Int       @default(0)
+  maxLoopOperations   Int       @default(5)
+  enginesUsed         String[]  @default([])
+  urlsRead            String[]  @default([])
+  totalSupplierMicros BigInt    @default(0)
+  totalChargedMicros  BigInt    @default(0)
+  walletHoldId        String?
+  resultsJson         Json?
+  createdAt           DateTime  @default(now())
+  completedAt         DateTime?
+
+  project   WorkspaceProject?          @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  branch    WorkspaceBranch?           @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  telemetry ResearchQualityTelemetry[]
+
+  @@index([userId, createdAt])
+  @@index([projectId, createdAt])
+  @@schema("workspace")
+}
+
+model ResearchQualityTelemetry {
+  id                     String   @id @default(cuid())
+  researchRunId          String
+  providerKind           String
+  engineTag              String?
+  latencyMs              Int
+  resultCount            Int
+  duplicateFilteredCount Int      @default(0)
+  readSuccessCount       Int      @default(0)
+  throttledOrCaptcha     Boolean  @default(false)
+  createdAt              DateTime @default(now())
+
+  researchRun ResearchRun @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
+
+  @@index([researchRunId])
+  @@schema("workspace")
+}
+
+model CompanionDevice {
+  id               String    @id @default(cuid())
+  userId           String
+  deviceName       String
+  devicePublicId   String    @unique
+  tokenHash        String
+  platform         String    @default("darwin")
+  searxngStatus    String    @default("stopped")
+  searxngPort      Int?
+  playwrightStatus String    @default("stopped")
+  takeoverActive   Boolean   @default(false)
+  takeoverUrl      String?
+  lastSeenAt       DateTime?
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  @@index([userId, revokedAt])
+  @@schema("workspace")
+}
