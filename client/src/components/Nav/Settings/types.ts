@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { MessageSquare, Info } from 'lucide-react';
+import { Globe, Info, MessageSquare } from 'lucide-react';
 import { SettingsTabValues } from 'librechat-data-provider';
 import { GearIcon, DataIcon, UserIcon, SpeechIcon } from '@librechat/client';
 import type { ComponentType, ReactNode } from 'react';
@@ -8,6 +8,7 @@ import type { TranslationKeys } from '~/hooks';
 export type SettingsTab =
   | SettingsTabValues.GENERAL
   | SettingsTabValues.CHAT
+  | SettingsTabValues.SEARCH
   | SettingsTabValues.SPEECH
   | SettingsTabValues.LANGFUSE
   | SettingsTabValues.DATA
@@ -25,6 +26,8 @@ export type SectionId =
   | 'messages'
   | 'conversations'
   | 'prompts'
+  | 'searchStandard'
+  | 'searchExtensive'
   | 'stt'
   | 'tts'
   | 'memory'
@@ -128,6 +131,15 @@ export const TABS: TabMeta[] = [
       { id: 'messages', labelKey: 'com_ui_settings_section_messages' },
       { id: 'conversations', labelKey: 'com_ui_settings_section_conversations' },
       { id: 'prompts', labelKey: 'com_ui_settings_section_prompts' },
+    ],
+  },
+  {
+    id: SettingsTabValues.SEARCH,
+    labelKey: 'com_ui_settings_tab_search',
+    icon: createElement(Globe, { className: 'icon-sm', 'aria-hidden': true }),
+    sections: [
+      { id: 'searchStandard', labelKey: 'com_workspace_search_section_standard' },
+      { id: 'searchExtensive', labelKey: 'com_workspace_search_section_extensive' },
     ],
   },
   {

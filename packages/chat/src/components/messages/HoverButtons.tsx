@@ -239,6 +239,7 @@ const HoverButtons = ({
 
   const { isCreatedByUser, error } = message;
   const isSubagentThreadReadOnly = conversation.subagentThread != null;
+  const isSettledAssistantCanvas = !isCreatedByUser && !error && !isActiveStreamingMessage;
   const icons = getToolbarIcons();
   const speechText = getSpeechText(message);
 
@@ -279,21 +280,23 @@ const HoverButtons = ({
         />
       )}
 
-      {/* Edit Button */}
-      {!isSubagentThreadReadOnly && isEditableEndpoint && !hideEditButton && (
-        <HoverButton
-          id={`edit-${message.messageId}`}
-          onClick={onEdit}
-          title={localize('com_ui_edit')}
-          icon={icons.edit}
-          isActive={isEditing}
-          isLast={isLast}
-        />
-      )}
+      {/* Edit Button: only offered on user prompts; AI responses are live BlockNote blocks */}
+      {!isSubagentThreadReadOnly &&
+        isCreatedByUser === true &&
+        isEditableEndpoint &&
+        !hideEditButton && (
+          <HoverButton
+            id={`edit-${message.messageId}`}
+            onClick={onEdit}
+            title={localize('com_ui_edit')}
+            icon={icons.edit}
+            isActive={isEditing}
+            isLast={isLast}
+          />
+        )}
 
-      {/* Fork Button: withheld on a failed turn, whose copy would carry the provider's error as an
-          ordinary answer. The error card's "Branch without files" copies up to the turn before. */}
-      {!error && !isActiveStreamingMessage && (
+      {/* Fork Button: withheld on settled AI responses (InlineMessageCanvas owns Branch) and failed turns */}
+      {!error && !isActiveStreamingMessage && !isSettledAssistantCanvas && (
         <Fork
           messageId={message.messageId}
           conversationId={conversation.conversationId}
@@ -308,21 +311,20 @@ const HoverButtons = ({
         <Feedback handleFeedback={handleFeedback} feedback={message.feedback} isLast={isLast} />
       )}
 
-      {/* Regenerate Button: mounted for as long as the row has a rerun to offer, and concealed
-          while a run is in flight. Every row loses and regains its rerun together when a run
-          starts and ends; unmounting and remounting a button on each of them is a layout of the
-          whole thread at exactly the two moments the reader is waiting on. The reply being
-          written is the one row that offers nothing at all, so it mounts none. */}
-      {!isSubagentThreadReadOnly && regenerateOffered && !isActiveStreamingMessage && (
-        <HoverButton
-          onClick={regenerate}
-          title={localize('com_ui_regenerate')}
-          icon={icons.regenerate}
-          isLast={isLast}
-          concealed={!regenerateEnabled}
-          dataTestId={isLast ? 'regenerate-generation-button' : undefined}
-        />
-      )}
+      {/* Regenerate Button: InlineMessageCanvas owns Regenerate on settled AI responses; kept here for errored turns */}
+      {!isSubagentThreadReadOnly &&
+        !isSettledAssistantCanvas &&
+        regenerateOffered &&
+        !isActiveStreamingMessage && (
+          <HoverButton
+            onClick={regenerate}
+            title={localize('com_ui_regenerate')}
+            icon={icons.regenerate}
+            isLast={isLast}
+            concealed={!regenerateEnabled}
+            dataTestId={isLast ? 'regenerate-generation-button' : undefined}
+          />
+        )}
 
       {/* Continue Button */}
       {!isSubagentThreadReadOnly && continueSupported && (

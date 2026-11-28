@@ -10,11 +10,12 @@ import type { PaletteEntry, PaletteMode } from '~/hooks/Input/usePaletteEntries'
 import type { Dictation } from '~/hooks/Input/useDictation';
 import type { ExtendedFile, FileSetter } from '~/common';
 import {
+  mainComposerEffortAtom,
   mainComposerPersonaIdAtom,
-  mainComposerResearchCapAtom,
-  mainComposerResearchModeAtom,
+  mainComposerSearchTierAtom,
 } from '~/store/workspace';
-import { ComposerResearchPill } from '~/components/Workspace/ComposerResearchPill';
+import { ComposerSearchToggle } from '~/components/Workspace/ComposerSearchToggle';
+import { ComposerEffortPill } from '~/components/Workspace/ComposerEffortPill';
 import { UnifiedModelPicker } from '~/components/Workspace/UnifiedModelPicker';
 import { PersonaPicker } from '~/components/Workspace/PersonaPicker';
 import { useBadgeRowContext, useChatContext } from '~/Providers';
@@ -24,7 +25,6 @@ import useToolFavorites from '~/hooks/Input/useToolFavorites';
 import useChipPacking from '~/hooks/Input/useChipPacking';
 import TokenUsage from '../TokenUsage';
 import { useLocalize } from '~/hooks';
-import Thinking from './Thinking';
 import Palette from '../Palette';
 import { cn } from '~/utils';
 
@@ -242,7 +242,7 @@ function Bar({
   isSubmitting,
   showSpeech,
   speechDisabled,
-  hasAddedConversation,
+  hasAddedConversation: _hasAddedConversation,
   approvalSlot,
   actionSlot,
   dictation,
@@ -251,8 +251,8 @@ function Bar({
   const context = useBadgeRowContext();
   const { setConversation } = useChatContext();
   const [personaId, setPersonaId] = useAtom(mainComposerPersonaIdAtom);
-  const [researchMode, setResearchMode] = useAtom(mainComposerResearchModeAtom);
-  const [researchCap, setResearchCap] = useAtom(mainComposerResearchCapAtom);
+  const [effortLevel, setEffortLevel] = useAtom(mainComposerEffortAtom);
+  const [searchTier, setSearchTier] = useAtom(mainComposerSearchTierAtom);
   /* Latched on the palette's first open and never released: the skills catalog
      is only walked for composers whose palette was actually used, and closing
      it keeps the pages cached rather than refetching per open. */
@@ -435,7 +435,7 @@ function Bar({
             <>
               <UnifiedModelPicker
                 selectedEndpoint={String(conversation?.endpoint ?? endpoint ?? 'openAI')}
-                selectedModel={String(conversation?.model ?? 'gpt-4.1')}
+                selectedModel={String(conversation?.model ?? 'gpt-6.2-sol')}
                 onSelectModel={(nextEndpoint, nextModel) => {
                   setConversation((prev) =>
                     prev
@@ -448,6 +448,22 @@ function Bar({
                   );
                 }}
                 compact
+              />
+              <ComposerEffortPill
+                endpoint={String(conversation?.endpoint ?? endpoint ?? 'openAI')}
+                modelId={String(conversation?.model ?? 'gpt-6.2-sol')}
+                value={effortLevel}
+                onChange={(nextEffort) => {
+                  setEffortLevel(nextEffort);
+                  setConversation((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          thinking: nextEffort !== 'off',
+                        }
+                      : prev,
+                  );
+                }}
               />
               <PersonaPicker
                 selectedPersonaId={personaId}
@@ -463,11 +479,12 @@ function Bar({
                   );
                 }}
               />
-              <ComposerResearchPill
-                mode={researchMode}
-                maxOps={researchCap}
-                onChangeMode={setResearchMode}
-                onChangeMaxOps={setResearchCap}
+              <ComposerSearchToggle
+                tier={searchTier}
+                onChangeTier={(nextTier) => {
+                  setSearchTier(nextTier);
+                  context?.webSearch?.debouncedChange({ value: nextTier !== 'off' });
+                }}
               />
             </>
           )}
@@ -514,11 +531,6 @@ function Bar({
                   : 'translate-y-0 opacity-100',
               )}
             >
-              <Thinking
-                index={index}
-                disabled={disabled}
-                hasAddedConversation={hasAddedConversation}
-              />
               <TokenUsage index={index} conversation={conversation} isSubmitting={isSubmitting} />
             </div>
             {/* Arrives and leaves in depth. The elapsed time is not one of the

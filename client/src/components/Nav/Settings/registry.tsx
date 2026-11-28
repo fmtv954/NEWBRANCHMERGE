@@ -74,7 +74,7 @@ import MemoryToggle from './MemoryToggle';
 import { TTSEndpoints } from '~/common';
 import store from '~/store';
 
-const { GENERAL, CHAT, SPEECH, DATA, ACCOUNT, ABOUT } = SettingsTabValues;
+const { GENERAL, CHAT, SEARCH, SPEECH, DATA, ACCOUNT, ABOUT } = SettingsTabValues;
 
 export const registry: SettingEntry[] = [
   // General · Appearance
@@ -866,10 +866,22 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'workspaceSearchSettings',
-    tab: ACCOUNT,
-    section: 'connections',
+    tab: SEARCH,
+    section: 'searchStandard',
     labelKey: 'com_workspace_research_heading',
-    keywords: ['search', 'searxng', 'duckduckgo', 'brave', 'tavily', 'parallel', 'byok'],
+    keywords: [
+      'search',
+      'searxng',
+      'duckduckgo',
+      'brave',
+      'tavily',
+      'parallel',
+      'serper',
+      'exa',
+      'byok',
+      'extensive',
+      'playwright',
+    ],
     Component: SearchSettings,
   },
   {

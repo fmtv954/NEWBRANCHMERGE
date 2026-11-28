@@ -14,12 +14,11 @@ endpoints:
       baseURL: 'https://api.x.ai/v1'
       models:
         default:
-          - 'grok-4'
-          - 'grok-3'
-          - 'grok-3-mini'
+          - 'grok-4.7'
+          - 'grok-4.3'
         fetch: true
       titleConvo: true
-      titleModel: 'grok-3-mini'
+      titleModel: 'grok-4.7'
       modelDisplayLabel: 'xAI'
 
     - name: 'OpenRouter'
@@ -29,15 +28,18 @@ endpoints:
         x-librechat-body-parentmessageid: '{{LIBRECHAT_BODY_PARENTMESSAGEID}}'
       models:
         default:
-          - 'anthropic/claude-sonnet-4'
-          - 'openai/gpt-4.1'
-          - 'google/gemini-2.5-pro'
-          - 'deepseek/deepseek-r1'
-          - 'cognitivecomputations/dolphin3.0-r1-mistral-24b:free'
-          - 'nousresearch/hermes-3-llama-3.1-405b'
+          - 'deepseek/deepseek-v4.1-flash-1017'
+          - 'qwen/qwen3.8-max'
+          - 'qwen/qwen3.8-flash'
+          - 'moonshotai/kimi-k3.1-pro'
+          - 'moonshotai/kimi-k3'
+          - 'z-ai/glm-5.3'
+          - 'z-ai/glm-5.3-flash'
+          - 'glm-5.3-flash-abliterated'
+          - 'cognitivecomputations/dolphin3.0-r1-mistral-24b'
         fetch: true
       titleConvo: true
-      titleModel: 'openai/gpt-4.1'
+      titleModel: 'deepseek/deepseek-v4.1-flash-1017'
       dropParams: ['stop']
       modelDisplayLabel: 'OpenRouter'
 
@@ -46,12 +48,17 @@ endpoints:
       baseURL: 'https://api.openai.com/v1'
       models:
         default:
+          - 'gpt-6.2-sol'
+          - 'gpt-6.2-astra'
+          - 'gpt-6.1-sol'
+          - 'gpt-6.1-terra'
+          - 'gpt-6-luna'
           - 'gpt-4.1'
-          - 'o4-mini'
           - 'o3'
+          - 'o4-mini'
         fetch: false
       titleConvo: true
-      titleModel: 'gpt-4.1'
+      titleModel: 'gpt-6.2-sol'
       modelDisplayLabel: 'ChatGPT Plan'
 
     # --- Top 5 Dedicated Uncensored & Abliterated Vendors + Local ---
@@ -61,9 +68,8 @@ endpoints:
       models:
         default:
           - 'venice-uncensored'
-          - 'dolphin-2.9.2-qwen2-72b'
-          - 'deepseek-r1-671b'
-          - 'qwen-2.5-vl'
+          - 'deepseek-v4.1-flash-1017-e2ee'
+          - 'venice-roleplay-uncensored'
         fetch: true
       titleConvo: true
       titleModel: 'venice-uncensored'
@@ -75,13 +81,13 @@ endpoints:
       baseURL: 'https://api.featherless.ai/v1'
       models:
         default:
-          - 'huihui-ai/Qwen2.5-72B-Instruct-abliterated'
-          - 'huihui-ai/Llama-3.3-70B-Instruct-abliterated'
-          - 'failspy/Meta-Llama-3-70B-Instruct-abliterated-v3.5'
-          - 'mlabonne/NeuralDaredevil-8B-abliterated'
+          - 'huihui-ai/Qwen3.8-32B-abliterated'
+          - 'huihui-ai/GLM-5-abliterated'
+          - 'huihui-ai/Kimi-K2.5-abliterated'
+          - 'cognitivecomputations/Dolphin-Mistral-24B-abliterated'
         fetch: true
       titleConvo: true
-      titleModel: 'huihui-ai/Llama-3.3-70B-Instruct-abliterated'
+      titleModel: 'huihui-ai/Qwen3.8-32B-abliterated'
       dropParams: ['stop', 'user']
       modelDisplayLabel: 'Featherless AI'
 
@@ -90,12 +96,11 @@ endpoints:
       baseURL: 'https://api.arliai.com/v1'
       models:
         default:
+          - 'ArliAI-Qwen3.8-32B-RPMax'
           - 'Mistral-Nemo-12B-ArliAI-RPMax-v1.2'
-          - 'Llama-3.3-70B-Abliterated'
-          - 'Qwen2.5-72B-Abliterated'
         fetch: true
       titleConvo: true
-      titleModel: 'Mistral-Nemo-12B-ArliAI-RPMax-v1.2'
+      titleModel: 'ArliAI-Qwen3.8-32B-RPMax'
       dropParams: ['stop', 'user']
       modelDisplayLabel: 'ArliAI'
 
@@ -104,12 +109,11 @@ endpoints:
       baseURL: 'https://api.refuseless.com/v1'
       models:
         default:
-          - 'glm-4-abliterated'
-          - 'deepseek-r1-distill-llama-70b-abliterated'
-          - 'qwen2.5-72b-instruct-abliterated'
+          - 'glm-5.3-flash-abliterated'
+          - 'deepseek-v4.1-flash-abliterated'
         fetch: true
       titleConvo: true
-      titleModel: 'glm-4-abliterated'
+      titleModel: 'glm-5.3-flash-abliterated'
       dropParams: ['stop', 'user']
       modelDisplayLabel: 'Refuseless'
 
@@ -118,12 +122,12 @@ endpoints:
       baseURL: 'https://api.novita.ai/v3/openai'
       models:
         default:
+          - 'deepseek/deepseek-v4.1-flash'
           - 'sao10k/l3.3-70b-euryale-v2.3'
           - 'cognitivecomputations/dolphin-mixtral-8x22b'
-          - 'deepseek/deepseek-r1'
         fetch: true
       titleConvo: true
-      titleModel: 'sao10k/l3.3-70b-euryale-v2.3'
+      titleModel: 'deepseek/deepseek-v4.1-flash'
       dropParams: ['stop', 'user']
       modelDisplayLabel: 'Novita AI'
 
@@ -132,10 +136,34 @@ endpoints:
       baseURL: 'http://127.0.0.1:11434/v1'
       models:
         default:
-          - 'huihui_ai/qwen2.5-abliterated:32b'
-          - 'dolphin-llama3:8b'
-          - 'llama3.2:latest'
+          - 'huihui-qwen3.8-27b-abliterated'
         fetch: true
       titleConvo: true
-      titleModel: 'llama3.2:latest'
+      titleModel: 'huihui-qwen3.8-27b-abliterated'
       modelDisplayLabel: 'Local Ollama'
+
+    - name: 'Moonshot AI'
+      apiKey: '${MOONSHOT_API_KEY}'
+      baseURL: 'https://api.moonshot.ai/v1'
+      models:
+        default:
+          - 'kimi-k3.1-pro'
+          - 'kimi-k3'
+          - 'kimi-k2.7-code-highspeed'
+        fetch: true
+      titleConvo: true
+      titleModel: 'kimi-k3.1-pro'
+      modelDisplayLabel: 'Moonshot AI'
+
+    - name: 'Z.ai (GLM)'
+      apiKey: '${ZAI_API_KEY}'
+      baseURL: 'https://api.z.ai/api/coding/paas/v4'
+      models:
+        default:
+          - 'glm-5.3'
+          - 'glm-5.3-flash'
+          - 'glm-5.2'
+        fetch: true
+      titleConvo: true
+      titleModel: 'glm-5.3'
+      modelDisplayLabel: 'Z.ai (GLM)'

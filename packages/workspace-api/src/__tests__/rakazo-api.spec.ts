@@ -1,7 +1,8 @@
 import express from 'express';
 import request from 'supertest';
 import { createWorkspaceRouter } from '../router.js';
-import type { PlainLibreChatMessage } from '../types.js';
+import type { LibreChatBridgeDeps, PlainLibreChatMessage } from '../types.js';
+import { executeUnifiedModelCall } from '../services/llm-execution-service.js';
 
 describe('@librechat/workspace-api Rakazo parity endpoints', () => {
   const userId = `usr_rakazo_${Date.now()}`;
@@ -91,6 +92,7 @@ describe('@librechat/workspace-api Rakazo parity endpoints', () => {
       .send({
         content: 'Verify annual discount pricing.',
         responseStyle: 'direct',
+        thinkingLevel: 'ultra',
       })
       .expect(201);
 
@@ -167,5 +169,188 @@ describe('@librechat/workspace-api Rakazo parity endpoints', () => {
       .expect(201);
     expect(arenaRes.body.tracks).toHaveLength(3);
     expect(arenaRes.body.tracks[1].isUncensored).toBe(true);
+  });
+});
+
+describe('provider-native thinking payloads', () => {
+  const deps: LibreChatBridgeDeps = {
+    requireJwtAuth: (_req, _res, next) => next(),
+    getMessagesByConversation: async () => [],
+    getMessageById: async () => null,
+    saveBranchMergeMessage: async () => null,
+    updateMessageText: async () => false,
+    getUserKeyValues: async () => ({ apiKey: 'test-provider-key' }),
+  };
+
+  const cases: Array<{
+    endpoint: string;
+    modelId: string;
+    effort: string;
+    expected?: string;
+    noTemperature?: boolean;
+  }> = [
+    { endpoint: 'openAI', modelId: 'gpt-6.2-sol', effort: 'ultra', expected: 'xhigh' },
+    {
+      endpoint: 'openAI',
+      modelId: 'gpt-6.2-astra',
+      effort: 'ultra',
+      expected: 'xhigh',
+      noTemperature: true,
+    },
+    { endpoint: 'openAI', modelId: 'o3', effort: 'high', expected: 'high', noTemperature: true },
+    { endpoint: 'openAI', modelId: 'o4-mini', effort: 'ultra', noTemperature: true },
+    { endpoint: 'openAI', modelId: 'gpt-4.1', effort: 'ultra' },
+    { endpoint: 'openAI', modelId: 'gpt-6.2-sol', effort: 'off' },
+    { endpoint: 'xAI', modelId: 'grok-4.7', effort: 'ultra', expected: 'xhigh' },
+    { endpoint: 'Moonshot AI', modelId: 'kimi-k3', effort: 'ultra', expected: 'max' },
+    { endpoint: 'Z.ai (GLM)', modelId: 'glm-5.3', effort: 'ultra', expected: 'max' },
+    { endpoint: 'OpenRouter', modelId: 'qwen/qwen3.8-max', effort: 'medium', expected: 'medium' },
+    { endpoint: 'Venice AI', modelId: 'venice-uncensored', effort: 'high' },
+    {
+      endpoint: 'anthropic',
+      modelId: 'claude-opus-5-5',
+      effort: 'ultra',
+      expected: 'max',
+      noTemperature: true,
+    },
+    { endpoint: 'anthropic', modelId: 'claude-haiku-5-5', effort: 'off' },
+    { endpoint: 'google', modelId: 'gemini-4-carbon', effort: 'ultra', expected: '24576' },
+    { endpoint: 'google', modelId: 'gemini-3.8-flash', effort: 'off', expected: '0' },
+    { endpoint: 'google', modelId: 'gemini-3.8-flash', effort: 'ultra' },
+  ];
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each(cases)('$endpoint / $modelId sanitizes $effort', async (testCase) => {
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: 'Done' } }],
+          content: [{ type: 'text', text: 'Done' }],
+          candidates: [{ content: { parts: [{ text: 'Done' }] } }],
+        }),
+        { status: 200 },
+      ),
+    );
+    await executeUnifiedModelCall({
+      deps,
+      userId: 'thinking-user',
+      endpoint: testCase.endpoint,
+      modelId: testCase.modelId,
+      systemPrompt: 'Test',
+      messages: [{ role: 'user', content: 'Test' }],
+      thinkingLevel: testCase.effort,
+      temperature: 0.7,
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body));
+    if (testCase.endpoint === 'anthropic') {
+      if (testCase.expected) {
+        expect(payload.thinking).toEqual({ type: 'adaptive' });
+        expect(payload.output_config).toEqual({ effort: testCase.expected });
+      } else {
+        expect(payload).not.toHaveProperty('thinking');
+        expect(payload).not.toHaveProperty('output_config');
+      }
+    } else if (testCase.endpoint === 'google') {
+      if (testCase.expected) {
+        expect(payload.generationConfig.thinkingConfig).toEqual({
+          thinkingBudget: Number(testCase.expected),
+        });
+      } else {
+        expect(payload.generationConfig).not.toHaveProperty('thinkingConfig');
+      }
+    } else if (testCase.expected) {
+      expect(payload.reasoning_effort).toBe(testCase.expected);
+    } else {
+      expect(payload).not.toHaveProperty('reasoning_effort');
+      expect(payload).not.toHaveProperty('reasoning');
+    }
+    if (testCase.noTemperature) expect(payload).not.toHaveProperty('temperature');
+  });
+
+  it('rejects web-only models without resolving credentials or contacting a provider', async () => {
+    const fetchSpy = jest.spyOn(globalThis, 'fetch');
+    await expect(
+      executeUnifiedModelCall({
+        deps,
+        userId: 'thinking-user',
+        endpoint: 'Moonshot AI',
+        modelId: 'kimi-k3.1-pro-uncensored',
+        systemPrompt: '',
+        messages: [],
+      }),
+    ).rejects.toThrow('MODEL_API_UNAVAILABLE');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('never persists arbitrary upstream error bodies in assistant output', async () => {
+    jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('secret-token private-prompt', { status: 500 }));
+    const result = await executeUnifiedModelCall({
+      deps,
+      userId: 'thinking-user',
+      endpoint: 'openAI',
+      modelId: 'gpt-4.1',
+      systemPrompt: '',
+      messages: [],
+    });
+    expect(result.text).not.toContain('secret-token');
+    expect(result.text).not.toContain('private-prompt');
+    expect(result.text).toContain('Provider request failed');
+  });
+  it('uses live Codex capabilities and preserves the selected model and account routing', async () => {
+    const planDeps: LibreChatBridgeDeps = {
+      ...deps,
+      getUserKeyExpiry: async () => ({ expiresAt: 'never' }),
+      getUserKeyValues: async () => ({
+        access: 'plan-access',
+        accountId: 'account-test',
+        planModel: 'other-model',
+      }),
+      updateUserKey: async () => undefined,
+    };
+    const fetchSpy = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            models: [
+              {
+                slug: 'live-codex-model',
+                visibility: 'list',
+                supported_in_api: true,
+                supported_reasoning_levels: [{ effort: 'high' }, { effort: 'xhigh' }],
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response('data: {"type":"response.output_text.delta","delta":"Done"}\n\n', {
+          status: 200,
+        }),
+      );
+    const result = await executeUnifiedModelCall({
+      deps: planDeps,
+      userId: 'live-codex-user',
+      endpoint: 'ChatGPT Plan',
+      modelId: 'live-codex-model',
+      systemPrompt: 'Test',
+      messages: [{ role: 'user', content: 'Test' }],
+      thinkingLevel: 'ultra',
+      temperature: 0.7,
+    });
+    expect(result.text).toBe('Done');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const request = fetchSpy.mock.calls[1][1];
+    expect(request?.headers).toMatchObject({ 'chatgpt-account-id': 'account-test' });
+    expect(JSON.parse(String(request?.body))).toMatchObject({
+      model: 'live-codex-model',
+      reasoning: { effort: 'xhigh' },
+    });
+    expect(JSON.parse(String(request?.body))).not.toHaveProperty('temperature');
   });
 });

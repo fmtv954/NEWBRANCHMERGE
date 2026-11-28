@@ -1,14 +1,15 @@
 import { useRef, useState } from 'react';
-import { useSetAtom } from 'jotai';
 import { Button } from '@librechat/client';
+import { useAtomValue, useSetAtom } from 'jotai';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ChevronDown, ChevronRight, FileUp, GitBranch } from 'lucide-react';
 import { Constants, EModelEndpoint, QueryKeys } from 'librechat-data-provider';
+import { ChevronDown, ChevronRight, FileUp, GitBranch, MessageSquare } from 'lucide-react';
 import {
   activeWorkspaceBranchIdAtom,
   activeWorkspaceProjectIdAtom,
   sideSplitOpenAtom,
+  workspaceSurfaceModeAtom,
 } from '~/store/workspace';
 import { useConversationWorkspaceQuery, useUploadFileMutation } from '~/data-provider';
 import { mainTextareaId } from '~/common';
@@ -26,6 +27,8 @@ export function SidebarWorkspaceEnhancements({
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const [branchesExpanded, setBranchesExpanded] = useState(true);
 
+  const surfaceMode = useAtomValue(workspaceSurfaceModeAtom);
+  const activeBranchId = useAtomValue(activeWorkspaceBranchIdAtom);
   const setActiveProjectId = useSetAtom(activeWorkspaceProjectIdAtom);
   const setActiveBranchId = useSetAtom(activeWorkspaceBranchIdAtom);
   const setSplitOpen = useSetAtom(sideSplitOpenAtom);
@@ -39,6 +42,7 @@ export function SidebarWorkspaceEnhancements({
   const activeBranches = (convoWorkspace?.project.branches ?? []).filter(
     (b) => b.status !== 'archived',
   );
+  const parentTitle = convoWorkspace?.project.title || localize('com_workspace_header_main');
 
   const handleUploadAndStartChat = async (file: File) => {
     const formData = new FormData();
@@ -89,8 +93,8 @@ export function SidebarWorkspaceEnhancements({
         <span>{localize('com_workspace_sidebar_upload_chat')}</span>
       </Button>
 
-      {/* Collapsible Active Branches Shelf for the Currently Open Chat */}
-      {activeBranches.length > 0 && (
+      {/* Nested Parent Conversation -> Child Branch List (Work Mode Only) */}
+      {surfaceMode === 'work' && activeBranches.length > 0 && (
         <div className="border-border-light mt-1 rounded-lg border p-1.5">
           <button
             type="button"
@@ -111,28 +115,52 @@ export function SidebarWorkspaceEnhancements({
 
           {branchesExpanded && (
             <div className="mt-1 flex flex-col gap-0.5">
-              {activeBranches.map((branch) => (
-                <button
-                  key={branch.id}
-                  type="button"
-                  onClick={() => {
-                    if (convoWorkspace?.project.id) {
-                      setActiveProjectId(convoWorkspace.project.id);
-                    }
-                    setActiveBranchId(branch.id);
-                    setSplitOpen(true);
-                    onAfterNavigate?.();
-                  }}
-                  className="hover:bg-surface-hover text-text-primary flex items-center justify-between gap-2 rounded-md px-2 py-1 text-left"
-                >
-                  <span className="truncate">{branch.title}</span>
-                  {branch.originUpdated && (
-                    <span className="bg-status-warning-subtle text-status-warning-strong shrink-0 rounded px-1">
-                      {localize('com_workspace_origin_badge')}
-                    </span>
-                  )}
-                </button>
-              ))}
+              {/* Parent Conversation Root Node */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSplitOpen(false);
+                  onAfterNavigate?.();
+                }}
+                className="hover:bg-surface-hover text-text-primary flex items-center gap-1.5 rounded-md px-1.5 py-1 text-left font-medium"
+              >
+                <MessageSquare className="text-text-secondary size-3.5 shrink-0" />
+                <span className="truncate">{parentTitle}</span>
+              </button>
+
+              {/* Indented Child Branches */}
+              <div className="ms-3 flex flex-col gap-0.5">
+                {activeBranches.map((branch) => {
+                  const isSelected = branch.id === activeBranchId;
+                  return (
+                    <button
+                      key={branch.id}
+                      type="button"
+                      onClick={() => {
+                        if (convoWorkspace?.project.id) {
+                          setActiveProjectId(convoWorkspace.project.id);
+                        }
+                        setActiveBranchId(branch.id);
+                        setSplitOpen(true);
+                        onAfterNavigate?.();
+                      }}
+                      className={`hover:bg-surface-hover text-text-primary flex items-center justify-between gap-1.5 rounded-md px-2 py-1 text-left ${
+                        isSelected ? 'bg-surface-secondary font-semibold' : ''
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <GitBranch className="text-status-success-strong size-3 shrink-0" />
+                        <span className="truncate">{branch.title}</span>
+                      </span>
+                      {branch.originUpdated && (
+                        <span className="bg-status-warning-subtle text-status-warning-strong shrink-0 rounded px-1">
+                          {localize('com_workspace_origin_badge')}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>

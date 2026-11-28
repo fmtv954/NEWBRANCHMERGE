@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import * as Ariakit from '@ariakit/react';
-import { useAtom, useSetAtom } from 'jotai';
 import { Button, Input } from '@librechat/client';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { SettingsTabValues } from 'librechat-data-provider';
 import { useGetModelsQuery } from 'librechat-data-provider/react-query';
 import {
   Check,
@@ -9,6 +10,7 @@ import {
   Eye,
   Flame,
   KeyRound,
+  Lock,
   Plus,
   Search,
   Sparkles,
@@ -19,10 +21,16 @@ import {
   getModelGuideMeta,
   groupModelsBySmartBrand,
   isUncensoredModel,
+  resolveAutoModelChoice,
 } from '@librechat/workspace-core';
-import type { UnifiedModelRow } from '@librechat/workspace-core';
-import { customPinnedModelsAtom, setKeyDialogEndpointAtom } from '~/store/workspace';
-import { useGetEndpointsQuery } from '~/data-provider';
+import type { ThinkingEffortOption, UnifiedModelRow } from '@librechat/workspace-core';
+import {
+  customPinnedModelsAtom,
+  openSettingsTabAtom,
+  setKeyDialogEndpointAtom,
+  workspaceSurfaceModeAtom,
+} from '~/store/workspace';
+import { useChatGPTPlanModelsQuery, useGetEndpointsQuery } from '~/data-provider';
 import { useLocalize } from '~/hooks';
 
 export interface UnifiedModelPickerProps {
@@ -30,6 +38,22 @@ export interface UnifiedModelPickerProps {
   selectedModel: string;
   onSelectModel: (endpoint: string, modelId: string) => void;
   compact?: boolean;
+}
+
+const VALID_EFFORTS: ReadonlySet<string> = new Set(['off', 'low', 'medium', 'high', 'ultra']);
+
+function mapCodexEfforts(raw: string[]): ThinkingEffortOption[] {
+  const mapped: ThinkingEffortOption[] = [];
+  for (const item of raw) {
+    const norm = item.toLowerCase();
+    if (norm === 'xhigh' || norm === 'max') {
+      if (!mapped.includes('ultra')) mapped.push('ultra');
+    } else if (VALID_EFFORTS.has(norm)) {
+      const opt = norm as ThinkingEffortOption;
+      if (!mapped.includes(opt)) mapped.push(opt);
+    }
+  }
+  return mapped;
 }
 
 export function UnifiedModelPicker({
@@ -46,17 +70,24 @@ export function UnifiedModelPicker({
   const [searchQuery, setSearchQuery] = useState('');
   const [customPinInput, setCustomPinInput] = useState('');
   const [pinnedModels, setPinnedModels] = useAtom(customPinnedModelsAtom);
+  const surfaceMode = useAtomValue(workspaceSurfaceModeAtom);
   const openSetKeyDialogFor = useSetAtom(setKeyDialogEndpointAtom);
+  const openSettingsTab = useSetAtom(openSettingsTabAtom);
 
   const { data: endpointsConfig = {} } = useGetEndpointsQuery();
   const { data: modelsMap = {} } = useGetModelsQuery();
+  const { data: chatGptPlanData } = useChatGPTPlanModelsQuery();
 
   const allRows = useMemo<UnifiedModelRow[]>(() => {
     const map = new Map<string, UnifiedModelRow>();
+    const chatGptConnected = Boolean(chatGptPlanData?.connected);
 
     const resolveStatus = (ep: string): UnifiedModelRow['status'] => {
       if (ep.toLowerCase() === 'local ollama') {
         return 'connected';
+      }
+      if (ep === 'ChatGPT Plan') {
+        return chatGptConnected ? 'connected' : 'needs_key';
       }
       const cfg = (endpointsConfig as Record<string, { userProvide?: boolean | null } | undefined>)[
         ep
@@ -76,6 +107,48 @@ export function UnifiedModelPicker({
       });
     }
 
+    // Overlay live Codex OAuth models (`ChatGPT Plan`) when signed in
+    if (chatGptConnected && Array.isArray(chatGptPlanData?.models)) {
+      for (const planModel of chatGptPlanData.models) {
+        const key = `ChatGPT Plan:${planModel.slug}`;
+        const existing = map.get(key);
+        const mappedEfforts = mapCodexEfforts(planModel.reasoningEfforts);
+        const meta = getModelGuideMeta('ChatGPT Plan', planModel.slug);
+        map.set(key, {
+          ...(existing ?? {
+            endpoint: 'ChatGPT Plan',
+            modelId: planModel.slug,
+            displayName: planModel.slug,
+            brand: 'OpenAI',
+            routeLabel: 'ChatGPT Sub',
+            qualityTier: meta.qualityTier,
+            qualityRank: meta.qualityRank,
+            tierLabel: meta.tierLabel,
+            useNote: meta.useNote,
+            isUncensored: false,
+            weightVariant: 'standard',
+            supportsTools: true,
+            apiAvailable: true,
+            availableInChat: true,
+            availableInWork: true,
+          }),
+          key,
+          costLabel: 'Included · Sub',
+          status: 'connected',
+          contextWindow: planModel.contextWindow ?? existing?.contextWindow ?? 128_000,
+          supportsVision: planModel.supportsImages ?? existing?.supportsVision ?? true,
+          thinking:
+            mappedEfforts.length > 0
+              ? {
+                  supportsThinking: true,
+                  supportedEfforts: mappedEfforts,
+                  defaultEffort: mappedEfforts.includes('medium') ? 'medium' : mappedEfforts[0],
+                }
+              : (existing?.thinking ?? meta.thinking),
+        });
+      }
+    }
+
     // Merge dynamically discovered `/v1/models` from LibreChat endpoints + user-pinned custom IDs
     for (const [ep, modelList] of Object.entries(
       modelsMap as Record<string, string[] | undefined>,
@@ -84,7 +157,6 @@ export function UnifiedModelPicker({
       for (const modelId of modelList.slice(0, 60)) {
         const key = `${ep}:${modelId}`;
         if (map.has(key)) continue;
-        // Text & Vision LLMs only (skip pure image/video/audio/embedding endpoints)
         if (/embed|whisper|tts|moderation|dall-e|imagen|kling|seedance/i.test(modelId)) {
           continue;
         }
@@ -106,6 +178,11 @@ export function UnifiedModelPicker({
           supportsVision: meta.supportsVision,
           supportsTools: true,
           contextWindow: 128_000,
+          apiAvailable: meta.apiAvailable,
+          unavailableReason: meta.unavailableReason,
+          availableInChat: meta.availableInChat,
+          availableInWork: meta.availableInWork,
+          thinking: meta.thinking,
           status: resolveStatus(ep),
         });
       }
@@ -132,24 +209,35 @@ export function UnifiedModelPicker({
         supportsVision: meta.supportsVision,
         supportsTools: true,
         contextWindow: 128_000,
+        apiAvailable: true,
+        availableInChat: true,
+        availableInWork: true,
+        thinking: meta.thinking,
         status: resolveStatus(pinned.endpoint),
       });
     }
 
     return [...map.values()];
-  }, [activeTab, endpointsConfig, modelsMap, pinnedModels]);
+  }, [activeTab, chatGptPlanData, endpointsConfig, modelsMap, pinnedModels]);
 
   const tabRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allRows.filter((row) => {
       const matchesTab = activeTab === 'uncensored' ? row.isUncensored : !row.isUncensored;
       if (!matchesTab) return false;
+      const matchesSurface = surfaceMode === 'chat' ? row.availableInChat : row.availableInWork;
+      if (!matchesSurface) return false;
       if (!q) return true;
       return `${row.displayName} ${row.brand} ${row.endpoint} ${row.modelId} ${row.tierLabel}`
         .toLowerCase()
         .includes(q);
     });
-  }, [activeTab, allRows, searchQuery]);
+  }, [activeTab, allRows, searchQuery, surfaceMode]);
+
+  const autoChoice = useMemo(
+    () => resolveAutoModelChoice(tabRows, activeTab === 'uncensored'),
+    [activeTab, tabRows],
+  );
 
   const groups = useMemo(() => groupModelsBySmartBrand(tabRows), [tabRows]);
 
@@ -162,6 +250,23 @@ export function UnifiedModelPicker({
       ),
     [allRows, selectedEndpoint, selectedModel],
   );
+
+  const handleRowActivation = (row: UnifiedModelRow) => {
+    if (!row.apiAvailable) {
+      return;
+    }
+    if (row.status === 'needs_key') {
+      if (row.endpoint === 'ChatGPT Plan') {
+        openSettingsTab(SettingsTabValues.ACCOUNT);
+      } else {
+        openSetKeyDialogFor(row.endpoint);
+      }
+      setOpen(false);
+      return;
+    }
+    onSelectModel(row.endpoint, row.modelId);
+    setOpen(false);
+  };
 
   const handlePinCustom = () => {
     const trimmed = customPinInput.trim();
@@ -238,6 +343,27 @@ export function UnifiedModelPicker({
 
         {/* Smart Brand Grouped Model List */}
         <div className="flex-1 overflow-y-auto p-2">
+          {/* ✦ Auto Router Top Choice */}
+          {autoChoice && !searchQuery.trim() && (
+            <button
+              type="button"
+              onClick={() => {
+                onSelectModel(autoChoice.endpoint, autoChoice.modelId);
+                setOpen(false);
+              }}
+              className="border-border-light bg-surface-secondary hover:bg-surface-hover mb-2 flex w-full items-center justify-between rounded-lg border px-2.5 py-2 text-left text-xs transition-colors"
+            >
+              <div className="flex items-center gap-1.5">
+                <Sparkles className="text-status-success-strong size-3.5 shrink-0" />
+                <span className="font-semibold">{localize('com_workspace_picker_auto')}</span>
+                <span className="text-text-secondary truncate">({autoChoice.displayName})</span>
+              </div>
+              <span className="bg-status-success-subtle text-status-success-strong text-3xs rounded px-1.5 py-0.5 font-medium">
+                {autoChoice.routeLabel}
+              </span>
+            </button>
+          )}
+
           {groups.map((grp) => (
             <div key={grp.brand} className="mb-2 last:mb-0">
               {grp.showHeader && (
@@ -250,22 +376,36 @@ export function UnifiedModelPicker({
                   const isSelected =
                     row.endpoint.toLowerCase() === selectedEndpoint.toLowerCase() &&
                     row.modelId.toLowerCase() === selectedModel.toLowerCase();
+                  const isNoApi = !row.apiAvailable;
+                  const needsKey = row.apiAvailable && row.status === 'needs_key';
+                  let rowOpacityClass = '';
+                  if (isNoApi) {
+                    rowOpacityClass = 'cursor-not-allowed opacity-45';
+                  } else if (needsKey) {
+                    rowOpacityClass = 'opacity-65';
+                  }
+
                   return (
                     <div
                       key={row.key}
                       className={`hover:bg-surface-hover flex items-start justify-between gap-2 rounded-lg p-2 transition-colors ${
                         isSelected ? 'bg-surface-secondary' : ''
-                      }`}
+                      } ${rowOpacityClass}`}
                     >
                       <button
                         type="button"
-                        onClick={() => {
-                          onSelectModel(row.endpoint, row.modelId);
-                          setOpen(false);
-                        }}
+                        disabled={isNoApi}
+                        onClick={() => handleRowActivation(row)}
                         className="flex min-w-0 flex-1 flex-col text-left"
                       >
                         <div className="flex items-center gap-1.5">
+                          <span
+                            className={`size-2 shrink-0 rounded-full ${
+                              row.status === 'connected' || row.status === 'env_key'
+                                ? 'bg-status-success-strong'
+                                : 'bg-border-medium'
+                            }`}
+                          />
                           <Star className="text-status-warning-strong size-3 shrink-0" />
                           <span className="truncate text-xs font-semibold">{row.displayName}</span>
                           {row.supportsVision && (
@@ -276,7 +416,7 @@ export function UnifiedModelPicker({
                           </span>
                         </div>
                         <span className="text-text-secondary mt-0.5 line-clamp-1 text-xs">
-                          {row.useNote}
+                          {isNoApi && row.unavailableReason ? row.unavailableReason : row.useNote}
                         </span>
                         <div className="text-text-muted mt-0.5 flex items-center gap-2 text-xs">
                           <span>{row.routeLabel}</span>
@@ -286,19 +426,44 @@ export function UnifiedModelPicker({
                       </button>
 
                       <div className="flex shrink-0 items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openSetKeyDialogFor(row.endpoint);
-                            setOpen(false);
-                          }}
-                          title={localize('com_workspace_picker_manage_keys')}
-                          aria-label={localize('com_workspace_picker_manage_keys')}
-                          className="text-text-secondary hover:bg-surface-tertiary hover:text-text-primary inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs"
-                        >
-                          <KeyRound className="size-3" />
-                        </button>
+                        {isNoApi && (
+                          <span className="bg-surface-tertiary text-text-muted text-3xs inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium">
+                            <Lock className="size-2.5" />
+                            <span>{localize('com_workspace_picker_no_api')}</span>
+                          </span>
+                        )}
+                        {needsKey && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleRowActivation(row);
+                            }}
+                            className="bg-surface-tertiary text-text-secondary hover:text-text-primary text-3xs inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium"
+                          >
+                            <KeyRound className="size-2.5" />
+                            <span>
+                              {row.endpoint === 'ChatGPT Plan'
+                                ? localize('com_workspace_picker_sign_in')
+                                : localize('com_workspace_picker_add_key')}
+                            </span>
+                          </button>
+                        )}
+                        {!isNoApi && !needsKey && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openSetKeyDialogFor(row.endpoint);
+                              setOpen(false);
+                            }}
+                            title={localize('com_workspace_picker_manage_keys')}
+                            aria-label={localize('com_workspace_picker_manage_keys')}
+                            className="text-text-secondary hover:bg-surface-tertiary hover:text-text-primary inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs"
+                          >
+                            <KeyRound className="size-3" />
+                          </button>
+                        )}
                         {isSelected && <Check className="text-status-success-strong size-3.5" />}
                       </div>
                     </div>
@@ -309,19 +474,21 @@ export function UnifiedModelPicker({
           ))}
         </div>
 
-        {/* Custom Model ID Pinning + Native SetKeyDialog Trigger Footer */}
+        {/* Custom Model ID Pinning (Work mode only) + Native SetKeyDialog Trigger Footer */}
         <div className="border-border-light bg-surface-secondary flex flex-col gap-2 border-t p-2.5">
-          <div className="flex items-center gap-1.5">
-            <Input
-              value={customPinInput}
-              onChange={(e) => setCustomPinInput(e.target.value)}
-              placeholder={localize('com_workspace_picker_pin_placeholder')}
-            />
-            <Button size="sm" variant="outline" onClick={handlePinCustom}>
-              <Plus className="icon-xs" />
-              <span>{localize('com_workspace_picker_pin_add')}</span>
-            </Button>
-          </div>
+          {surfaceMode === 'work' && (
+            <div className="flex items-center gap-1.5">
+              <Input
+                value={customPinInput}
+                onChange={(e) => setCustomPinInput(e.target.value)}
+                placeholder={localize('com_workspace_picker_pin_placeholder')}
+              />
+              <Button size="sm" variant="outline" onClick={handlePinCustom}>
+                <Plus className="icon-xs" />
+                <span>{localize('com_workspace_picker_pin_add')}</span>
+              </Button>
+            </div>
+          )}
           <div className="flex items-center justify-between">
             <span className="text-text-muted text-xs">{selectedEndpoint}</span>
             <Button

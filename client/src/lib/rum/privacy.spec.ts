@@ -229,6 +229,8 @@ it.each(['request', 'response'])(
       'signature',
       'X-Signature',
       'signature-input',
+      'chatgpt-account-id',
+      'chatgpt_account_id',
     ];
     for (const header of headers) {
       for (const value of [secret, [secret]]) {
@@ -314,6 +316,9 @@ it.each([
   '/api/workspace/research/keys/brave',
   '/api/workspace/chatgpt-plan',
   '/api/workspace/chatgpt-plan/start',
+  '/api/workspace/chatgpt-plan/models',
+  '/app/api/workspace/chatgpt-plan/models',
+  '/app/api/workspace/research/keys',
   '/api/workspace/openrouter',
   '/api/workspace/openrouter/exchange',
   '/app/api/auth/refresh',
@@ -356,6 +361,7 @@ it.each([
   '/api/messages',
   '/api/user',
   '/api/user/preferences',
+  '/api/workspace/research/config',
   '/api/user/settings/favorites',
   '/api/mcp/tools',
   '/api/mcp/resources/read',

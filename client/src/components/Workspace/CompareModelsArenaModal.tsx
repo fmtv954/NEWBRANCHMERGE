@@ -187,7 +187,7 @@ export function CompareModelsArenaModal({
               variant={webSearchMode === 'standard' ? 'default' : 'outline'}
               onClick={() => setWebSearchMode((m) => (m === 'standard' ? 'off' : 'standard'))}
             >
-              <span>{localize('com_workspace_search_standard_short')}</span>
+              <span>{localize('com_workspace_search_regular_short')}</span>
             </Button>
 
             {tracks.length >= 2 && (

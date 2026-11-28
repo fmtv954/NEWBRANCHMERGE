@@ -8,36 +8,45 @@ import {
   splitMarkdownIntoSentences,
 } from '@librechat/workspace-core';
 import {
+  Archive,
   ArrowDown,
   ArrowUp,
-  Eye,
+  CheckSquare,
+  Download,
   Flame,
+  GitBranch,
   GitMerge,
+  Lightbulb,
+  MoreHorizontal,
+  Pencil,
   RefreshCw,
   Scissors,
   Send,
   SlidersHorizontal,
   Swords,
   X,
-  Zap,
 } from 'lucide-react';
+import type { ThinkingEffortOption } from '@librechat/workspace-core';
 import {
   useBranchMessagesQuery,
   useConversationWorkspaceQuery,
+  useExecuteMergeStrategyMutation,
   useSelectBranchMessageVersionMutation,
   useSendBranchMessageMutation,
   useSyncBranchOriginMutation,
   useUpdateWorkspaceBranchMutation,
 } from '~/data-provider';
 import {
+  activeContextInspectorBranchIdAtom,
   activeWorkspaceBranchIdAtom,
   compareArenaStateAtom,
   mergeModalStateAtom,
   regenerateDialogStateAtom,
   sideSplitOpenAtom,
 } from '~/store/workspace';
-import { ContextInspectorSheet } from './ContextInspectorSheet';
-import { ComposerResearchPill } from './ComposerResearchPill';
+import MarkdownLite from '~/components/Chat/Messages/Content/MarkdownLite';
+import { ComposerSearchToggle } from './ComposerSearchToggle';
+import { ComposerEffortPill } from './ComposerEffortPill';
 import { UnifiedModelPicker } from './UnifiedModelPicker';
 import { PersonaPicker } from './PersonaPicker';
 import { useLocalize } from '~/hooks';
@@ -55,6 +64,7 @@ export function SideBranchPane({ conversationId }: { conversationId?: string | n
   const setMergeModal = useSetAtom(mergeModalStateAtom);
   const setCompareArena = useSetAtom(compareArenaStateAtom);
   const setRegenerateDialog = useSetAtom(regenerateDialogStateAtom);
+  const setInspectorBranchId = useSetAtom(activeContextInspectorBranchIdAtom);
 
   const { data: convoWorkspace } = useConversationWorkspaceQuery(conversationId);
   const project = convoWorkspace?.project ?? null;
@@ -72,21 +82,19 @@ export function SideBranchPane({ conversationId }: { conversationId?: string | n
   const updateBranchMut = useUpdateWorkspaceBranchMutation();
   const selectVersionMut = useSelectBranchMessageVersionMutation();
   const syncOriginMut = useSyncBranchOriginMutation();
+  const executeMergeMut = useExecuteMergeStrategyMutation();
 
   const [titleDraft, setTitleDraft] = useState('');
   const [promptInput, setPromptInput] = useState('');
   const [modelEndpoint, setModelEndpoint] = useState('openAI');
-  const [modelName, setModelName] = useState('gpt-4.1');
+  const [modelName, setModelName] = useState('gpt-6.2-sol');
+  const [effortLevel, setEffortLevel] = useState<ThinkingEffortOption>('medium');
   const [personaId, setPersonaId] = useState('default');
   const [responseStyle, setResponseStyle] = useState<'direct' | 'balanced' | 'deep'>('balanced');
-  const [webSearchMode, setWebSearchMode] = useState<'off' | 'standard' | 'byok' | 'research_plus'>(
-    'off',
-  );
-  const [maxSearchOps, setMaxSearchOps] = useState(5);
+  const [searchTier, setSearchTier] = useState<'off' | 'regular' | 'extensive'>('off');
   const [temperature, setTemperature] = useState<number>(0.7);
   const [maxTokens, setMaxTokens] = useState<number>(2048);
   const [branchInstructions, setBranchInstructions] = useState('');
-  const [inspectorOpen, setInspectorOpen] = useState(false);
 
   // Per-block selection, sentence splitting, and ordering state
   const [splitOverrides, setSplitOverrides] = useState<Record<string, string[]>>({});
@@ -97,7 +105,7 @@ export function SideBranchPane({ conversationId }: { conversationId?: string | n
     if (branch) {
       setTitleDraft(branch.title);
       setModelEndpoint(branch.modelEndpoint ?? 'openAI');
-      setModelName(branch.modelName ?? 'gpt-4.1');
+      setModelName(branch.modelName ?? 'gpt-6.2-sol');
       setPersonaId(branch.personaId ?? 'default');
       setResponseStyle((branch.responseStyle as 'direct' | 'balanced' | 'deep') ?? 'balanced');
       setBranchInstructions(branch.customInstructions ?? '');
@@ -176,6 +184,12 @@ export function SideBranchPane({ conversationId }: { conversationId?: string | n
     const trimmed = promptInput.trim();
     if (!trimmed || !branch || !project || sendMsgMut.isLoading) return;
     setPromptInput('');
+    let resolvedWebSearchMode: 'off' | 'standard' | 'byok' | 'research_plus' = 'off';
+    if (searchTier === 'extensive') {
+      resolvedWebSearchMode = 'research_plus';
+    } else if (searchTier === 'regular') {
+      resolvedWebSearchMode = 'standard';
+    }
     await sendMsgMut.mutateAsync({
       branchId: branch.id,
       projectId: project.id,
@@ -185,10 +199,12 @@ export function SideBranchPane({ conversationId }: { conversationId?: string | n
       personaId,
       branchInstructions: branchInstructions.trim() || undefined,
       responseStyle,
+      thinkingLevel: effortLevel,
       temperature,
       maxOutputTokens: maxTokens,
-      webSearchMode,
-      maxSearchOperations: maxSearchOps,
+      searchTier,
+      surfaceMode: 'work',
+      webSearchMode: resolvedWebSearchMode,
     });
   };
 
@@ -205,6 +221,44 @@ export function SideBranchPane({ conversationId }: { conversationId?: string | n
     });
   };
 
+  const handleQuickInject = async (strategy: 'replace' | 'insert_after' | 'append') => {
+    if (!selectedMarkdown.trim() || !project || !branch) return;
+    const targetConversationId = conversationId ?? branch.parentConversationId ?? '';
+    const targetMessageId = branch.parentMessageId ?? '';
+    if (!targetConversationId || !targetMessageId) {
+      openMergeWithStrategy(strategy);
+      return;
+    }
+    try {
+      await executeMergeMut.mutateAsync({
+        projectId: project.id,
+        branchId: branch.id,
+        targetConversationId,
+        targetMessageId,
+        strategy,
+        incomingMarkdown: selectedMarkdown,
+        selectionRange: branch.selectionRangeJson ?? null,
+        previewOnly: false,
+      });
+      setSelectedKeys([]);
+    } catch {
+      openMergeWithStrategy(strategy);
+    }
+  };
+
+  const handleExportMarkdown = () => {
+    if (!branch) return;
+    const blob = new Blob([selectedMarkdown || branch.selectedQuoteText || ''], {
+      type: 'text/markdown;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${branch.title.replace(/[^a-z0-9-_]+/gi, '_')}.md`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   if (!branch || !project) {
     return (
       <div className="bg-surface-primary border-border-light flex h-full flex-col items-center justify-center border-l p-6 text-xs">
@@ -213,14 +267,17 @@ export function SideBranchPane({ conversationId }: { conversationId?: string | n
     );
   }
 
+  const byKeyMap = new Map(allAssistantBlocks.map((b) => [b.key, b.text]));
+
   return (
     <aside
       data-side-branch-id={branch.id}
       className="bg-surface-primary border-border-light text-text-primary flex h-full w-full flex-col overflow-hidden border-l"
     >
-      {/* Top Side-Branch Header */}
+      {/* Single Decluttered Side-Branch Header Row */}
       <div className="border-border-light bg-surface-secondary flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <div className="group flex min-w-0 flex-1 items-center gap-1.5">
+          <GitBranch className="text-status-success-strong size-3.5 shrink-0" />
           <input
             type="text"
             value={titleDraft}
@@ -237,6 +294,7 @@ export function SideBranchPane({ conversationId }: { conversationId?: string | n
             }}
             className="text-text-primary min-w-0 flex-1 truncate bg-transparent text-xs font-semibold outline-none"
           />
+          <Pencil className="text-text-muted size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" />
 
           {branch.originUpdated && (
             <Button
@@ -256,32 +314,15 @@ export function SideBranchPane({ conversationId }: { conversationId?: string | n
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-1">
-          {/* ⚡ Smart Context Pill + ContextInspectorSheet Trigger */}
+          {/* 💡 Context Pill -> Opens ContextInspectorSheet */}
           <button
             type="button"
-            onClick={() => setInspectorOpen(true)}
+            onClick={() => setInspectorBranchId(branch.id)}
             className="bg-surface-tertiary text-text-secondary hover:text-text-primary inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium"
           >
-            <Zap className="text-status-warning-strong size-3" />
-            <span>{branch.contextMode}</span>
-            <Eye className="size-3" />
+            <Lightbulb className="text-status-info-strong size-3" />
+            <span>{localize('com_workspace_inline_context')}</span>
           </button>
-
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              setCompareArena({
-                open: true,
-                initialPrompt: promptInput.trim() || (branch.selectedQuoteText ?? ''),
-                branchId: branch.id,
-                targetMessageId: branch.parentMessageId ?? null,
-              })
-            }
-          >
-            <Swords className="icon-xs" />
-            <span>{localize('com_workspace_side_compare')}</span>
-          </Button>
 
           <Button
             size="sm"
@@ -296,6 +337,64 @@ export function SideBranchPane({ conversationId }: { conversationId?: string | n
             </span>
           </Button>
 
+          {/* ⋯ Ariakit Overflow Menu */}
+          <Ariakit.MenuProvider placement="bottom-end">
+            <Ariakit.MenuButton
+              aria-label={localize('com_workspace_side_more_actions')}
+              className="text-text-secondary hover:bg-surface-hover hover:text-text-primary inline-flex items-center justify-center rounded-lg p-1.5"
+            >
+              <MoreHorizontal className="size-4" />
+            </Ariakit.MenuButton>
+            <Ariakit.Menu
+              portal
+              gutter={6}
+              className="bg-surface-popover border-border-medium text-text-primary z-50 flex w-48 flex-col gap-0.5 rounded-xl border p-1.5 text-xs shadow-xl"
+            >
+              <Ariakit.MenuItem
+                onClick={() =>
+                  setCompareArena({
+                    open: true,
+                    initialPrompt: promptInput.trim() || (branch.selectedQuoteText ?? ''),
+                    branchId: branch.id,
+                    targetMessageId: branch.parentMessageId ?? null,
+                  })
+                }
+                className="hover:bg-surface-hover flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5"
+              >
+                <Swords className="size-3.5" />
+                <span>{localize('com_workspace_side_compare')}</span>
+              </Ariakit.MenuItem>
+              <Ariakit.MenuItem
+                onClick={() => setSelectedKeys(allAssistantBlocks.map((b) => b.key))}
+                className="hover:bg-surface-hover flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5"
+              >
+                <CheckSquare className="size-3.5" />
+                <span>{localize('com_workspace_side_select_all')}</span>
+              </Ariakit.MenuItem>
+              <Ariakit.MenuItem
+                onClick={handleExportMarkdown}
+                className="hover:bg-surface-hover flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5"
+              >
+                <Download className="size-3.5" />
+                <span>{localize('com_workspace_side_export_md')}</span>
+              </Ariakit.MenuItem>
+              <Ariakit.MenuItem
+                onClick={() => {
+                  updateBranchMut.mutate({
+                    branchId: branch.id,
+                    projectId: project.id,
+                    status: 'archived',
+                  });
+                  setSplitOpen(false);
+                }}
+                className="hover:bg-surface-hover text-status-error-strong flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5"
+              >
+                <Archive className="size-3.5" />
+                <span>{localize('com_workspace_side_archive')}</span>
+              </Ariakit.MenuItem>
+            </Ariakit.Menu>
+          </Ariakit.MenuProvider>
+
           <Button
             size="icon"
             variant="ghost"
@@ -307,46 +406,16 @@ export function SideBranchPane({ conversationId }: { conversationId?: string | n
         </div>
       </div>
 
-      {/* Pinned Highlighted Quote Banner + Context Mode Switcher */}
-      <div className="border-border-light bg-surface-secondary/50 flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-xs">
-        {branch.selectedQuoteText ? (
-          <span className="text-text-secondary max-w-xs truncate">
+      {/* Pinned Highlighted Quote Strip (only when non-empty, with green left accent) */}
+      {branch.selectedQuoteText && (
+        <div className="border-border-light bg-surface-secondary/50 border-l-status-success-strong border-b border-l-4 px-3 py-1.5 text-xs">
+          <span className="text-text-secondary line-clamp-2 italic">
             &ldquo;{branch.selectedQuoteText}&rdquo;
           </span>
-        ) : (
-          <span className="text-text-muted">{localize('com_workspace_context_smart')}</span>
-        )}
-        <div className="flex items-center gap-1">
-          {(
-            [
-              { id: 'smart', label: localize('com_workspace_context_smart') },
-              { id: 'full', label: localize('com_workspace_context_full') },
-              { id: 'minimal', label: localize('com_workspace_context_minimal') },
-            ] as const
-          ).map((cm) => (
-            <button
-              key={cm.id}
-              type="button"
-              onClick={() =>
-                updateBranchMut.mutate({
-                  branchId: branch.id,
-                  projectId: project.id,
-                  contextMode: cm.id,
-                })
-              }
-              className={`rounded px-1.5 py-0.5 text-xs ${
-                branch.contextMode === cm.id
-                  ? 'bg-surface-active-alt text-text-primary font-semibold'
-                  : 'text-text-muted hover:text-text-primary'
-              }`}
-            >
-              {cm.label}
-            </button>
-          ))}
         </div>
-      </div>
+      )}
 
-      {/* Live Multi-Turn Side Transcript with Per-Block Checkboxes */}
+      {/* Live Multi-Turn Side Transcript with Borderless Markdown Block Rows */}
       <div className="flex-1 space-y-3 overflow-y-auto p-3">
         {messages.length === 0 && (
           <div className="text-text-secondary rounded-xl border border-dashed p-4 text-center text-xs">
@@ -418,8 +487,8 @@ export function SideBranchPane({ conversationId }: { conversationId?: string | n
                 </div>
               </div>
 
-              {/* Per-Block Selection Checkboxes + Sentence Splitter */}
-              <div className="flex flex-col gap-1.5">
+              {/* Borderless Markdown Block Rows + Hover Sentence Splitter */}
+              <div className="flex flex-col gap-1">
                 {msgBlocks.map((blk) => {
                   const globalIdx = allAssistantBlocks.findIndex((x) => x.key === blk.key);
                   const checked = selectedKeys.includes(blk.key);
@@ -428,10 +497,10 @@ export function SideBranchPane({ conversationId }: { conversationId?: string | n
                   return (
                     <div
                       key={blk.key}
-                      className={`border-border-light flex items-start gap-2 rounded-lg border p-2 transition-colors ${
+                      className={`group flex items-start gap-2 rounded-lg px-2 py-1.5 transition-colors ${
                         checked
-                          ? 'bg-status-success-subtle border-status-success-border'
-                          : 'bg-surface-primary'
+                          ? 'bg-status-success-subtle border-status-success-border border'
+                          : 'hover:bg-surface-hover'
                       }`}
                     >
                       <input
@@ -446,73 +515,54 @@ export function SideBranchPane({ conversationId }: { conversationId?: string | n
                         }}
                         className="mt-1 shrink-0 cursor-pointer"
                       />
-                      <div className="min-w-0 flex-1 leading-relaxed whitespace-pre-wrap">
-                        {blk.text}
+                      <div className="min-w-0 flex-1 leading-relaxed">
+                        <MarkdownLite content={blk.text} codeExecution={false} />
                       </div>
-                      <div className="flex shrink-0 items-center gap-0.5">
-                        {splittable && (
-                          <button
-                            type="button"
-                            title={localize('com_workspace_inline_split_sentences')}
-                            aria-label={localize('com_workspace_inline_split_sentences')}
-                            onClick={() => {
-                              const parts = splitMarkdownIntoSentences(blk.text);
-                              if (parts.length >= 2) {
-                                setSplitOverrides((prev) => ({ ...prev, [blk.key]: parts }));
-                              }
-                            }}
-                            className="text-text-muted hover:text-text-primary rounded p-1"
-                          >
-                            <Scissors className="size-3" />
-                          </button>
-                        )}
-                        {checked && (
-                          <>
-                            <button
-                              type="button"
-                              aria-label={localize('com_workspace_side_move_up')}
-                              onClick={() => moveSelectedKey(blk.key, -1)}
-                              className="text-text-muted hover:text-text-primary rounded p-1"
-                            >
-                              <ArrowUp className="size-3" />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={localize('com_workspace_side_move_down')}
-                              onClick={() => moveSelectedKey(blk.key, 1)}
-                              className="text-text-muted hover:text-text-primary rounded p-1"
-                            >
-                              <ArrowDown className="size-3" />
-                            </button>
-                          </>
-                        )}
-                      </div>
+                      {splittable && (
+                        <button
+                          type="button"
+                          title={localize('com_workspace_inline_split_sentences')}
+                          aria-label={localize('com_workspace_inline_split_sentences')}
+                          onClick={() => {
+                            const parts = splitMarkdownIntoSentences(blk.text);
+                            if (parts.length >= 2) {
+                              setSplitOverrides((prev) => ({ ...prev, [blk.key]: parts }));
+                            }
+                          }}
+                          className="text-text-muted hover:text-text-primary shrink-0 rounded p-1 opacity-0 transition-opacity group-hover:opacity-100"
+                        >
+                          <Scissors className="size-3" />
+                        </button>
+                      )}
                     </div>
                   );
                 })}
               </div>
 
-              {/* 1-Click Rakazo Quick Placement Actions */}
+              {/* True 1-Click Direct Inject Actions + Full Merge Modal Trigger */}
               <div className="border-border-light flex flex-wrap items-center justify-between gap-1.5 border-t pt-2">
                 <div className="flex flex-wrap items-center gap-1">
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => openMergeWithStrategy('replace')}
-                  >
-                    <span>{localize('com_workspace_side_replace_spot')}</span>
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => openMergeWithStrategy('insert_after')}
+                    disabled={executeMergeMut.isLoading}
+                    onClick={() => void handleQuickInject('insert_after')}
                   >
                     <span>{localize('com_workspace_side_insert_spot')}</span>
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => openMergeWithStrategy('append')}
+                    disabled={executeMergeMut.isLoading}
+                    onClick={() => void handleQuickInject('replace')}
+                  >
+                    <span>{localize('com_workspace_side_replace_spot')}</span>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={executeMergeMut.isLoading}
+                    onClick={() => void handleQuickInject('append')}
                   >
                     <span>{localize('com_workspace_side_add_bottom')}</span>
                   </Button>
@@ -531,7 +581,58 @@ export function SideBranchPane({ conversationId }: { conversationId?: string | n
         })}
       </div>
 
-      {/* Embedded Side-Branch Composer */}
+      {/* Sticky Selection Reorder Tray (Only visible when blocks are selected!) */}
+      {selectedKeys.length > 0 && (
+        <div className="border-border-light bg-surface-secondary flex flex-col gap-1.5 border-t px-3 py-2 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-text-primary font-semibold">
+              {localize('com_workspace_side_selected_count', { count: selectedKeys.length })}
+            </span>
+            <div className="flex items-center gap-1.5">
+              <Button size="sm" variant="ghost" onClick={() => setSelectedKeys([])}>
+                <span>{localize('com_workspace_side_clear_selection')}</span>
+              </Button>
+              <Button size="sm" onClick={() => openMergeWithStrategy('replace')}>
+                <GitMerge className="icon-xs" />
+                <span>{localize('com_workspace_side_merge_selected')}</span>
+              </Button>
+            </div>
+          </div>
+
+          <div className="max-h-28 space-y-1 overflow-y-auto">
+            {selectedKeys.map((k, idx) => (
+              <div
+                key={k}
+                className="bg-surface-primary border-border-light flex items-center justify-between gap-2 rounded-md border px-2 py-1"
+              >
+                <span className="truncate">
+                  {idx + 1}. {byKeyMap.get(k) ?? ''}
+                </span>
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <button
+                    type="button"
+                    aria-label={localize('com_workspace_side_move_up')}
+                    onClick={() => moveSelectedKey(k, -1)}
+                    className="text-text-muted hover:text-text-primary rounded p-0.5"
+                  >
+                    <ArrowUp className="size-3" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={localize('com_workspace_side_move_down')}
+                    onClick={() => moveSelectedKey(k, 1)}
+                    className="text-text-muted hover:text-text-primary rounded p-0.5"
+                  >
+                    <ArrowDown className="size-3" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Decluttered Side-Branch Composer */}
       <div className="border-border-light bg-surface-secondary flex flex-col gap-2 border-t p-3">
         <Textarea
           rows={3}
@@ -564,6 +665,14 @@ export function SideBranchPane({ conversationId }: { conversationId?: string | n
               compact
             />
 
+            <ComposerEffortPill
+              endpoint={modelEndpoint}
+              modelId={modelName}
+              value={effortLevel}
+              onChange={setEffortLevel}
+              surfaceMode="work"
+            />
+
             <PersonaPicker
               selectedPersonaId={personaId}
               onSelectPersona={(pid) => {
@@ -576,45 +685,15 @@ export function SideBranchPane({ conversationId }: { conversationId?: string | n
               }}
             />
 
-            <ComposerResearchPill
-              mode={webSearchMode}
-              maxOps={maxSearchOps}
-              onChangeMode={setWebSearchMode}
-              onChangeMaxOps={setMaxSearchOps}
-            />
+            <ComposerSearchToggle tier={searchTier} onChangeTier={setSearchTier} compact />
 
-            {/* Direct / Balanced / Deep Depth Toggle */}
-            <div className="bg-surface-primary border-border-light inline-flex items-center rounded-full border p-0.5 text-xs">
-              {(
-                [
-                  { id: 'direct', label: localize('com_workspace_side_depth_direct') },
-                  { id: 'balanced', label: localize('com_workspace_side_depth_balanced') },
-                  { id: 'deep', label: localize('com_workspace_side_depth_deep') },
-                ] as const
-              ).map((st) => (
-                <button
-                  key={st.id}
-                  type="button"
-                  onClick={() => setResponseStyle(st.id)}
-                  className={`rounded-full px-2 py-0.5 text-xs ${
-                    responseStyle === st.id
-                      ? 'bg-surface-active-alt text-text-primary font-semibold'
-                      : 'text-text-secondary'
-                  }`}
-                >
-                  {st.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Temperature, MaxTokens & Isolated Branch Instructions Popover */}
+            {/* Consolidated ⚙️ Branch Tuning Popover (Depth, Temperature, MaxTokens & Instructions) */}
             <Ariakit.PopoverProvider placement="top-end">
               <Ariakit.PopoverDisclosure
                 aria-label={localize('com_workspace_side_params')}
                 className="bg-surface-primary border-border-light text-text-secondary hover:text-text-primary inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs"
               >
                 <SlidersHorizontal className="size-3" />
-                <span>{localize('com_workspace_side_params')}</span>
               </Ariakit.PopoverDisclosure>
               <Ariakit.Popover
                 gutter={8}
@@ -622,9 +701,44 @@ export function SideBranchPane({ conversationId }: { conversationId?: string | n
                 className="bg-surface-popover border-border-medium text-text-primary z-50 flex w-72 flex-col gap-2.5 rounded-xl border p-3 text-xs shadow-xl"
               >
                 <div className="flex flex-col gap-1">
-                  <span>
-                    {localize('com_workspace_side_temperature')}: {temperature.toFixed(1)}
-                  </span>
+                  <span className="font-medium">{localize('com_workspace_side_depth_label')}</span>
+                  <div className="bg-surface-secondary border-border-light grid grid-cols-3 gap-1 rounded-lg border p-0.5">
+                    {(
+                      [
+                        { id: 'direct', label: localize('com_workspace_side_depth_direct') },
+                        { id: 'balanced', label: localize('com_workspace_side_depth_balanced') },
+                        { id: 'deep', label: localize('com_workspace_side_depth_deep') },
+                      ] as const
+                    ).map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => setResponseStyle(st.id)}
+                        className={`rounded-md py-1 text-center text-xs ${
+                          responseStyle === st.id
+                            ? 'bg-surface-active-alt text-text-primary font-semibold'
+                            : 'text-text-secondary'
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between">
+                    <span>
+                      {localize('com_workspace_side_temperature')}: {temperature.toFixed(1)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setTemperature(0.7)}
+                      className="text-text-secondary hover:text-text-primary underline"
+                    >
+                      {localize('com_workspace_side_reset_auto')}
+                    </button>
+                  </div>
                   <input
                     type="range"
                     min={0}
@@ -665,13 +779,6 @@ export function SideBranchPane({ conversationId }: { conversationId?: string | n
           </Button>
         </div>
       </div>
-
-      <ContextInspectorSheet
-        open={inspectorOpen}
-        onOpenChange={setInspectorOpen}
-        branchId={branch.id}
-        projectId={project.id}
-      />
     </aside>
   );
 }

@@ -5903,6 +5903,10 @@ export enum SettingsTabValues {
    */
   CHAT = 'chat',
   /**
+   * Tab for Search & Research Settings
+   */
+  SEARCH = 'search',
+  /**
    * Tab for Speech Settings
    */
   SPEECH = 'speech',

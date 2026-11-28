@@ -3,6 +3,8 @@ import { useAtom, useSetAtom } from 'jotai';
 import { Button, Input } from '@librechat/client';
 import { sha256Hex } from '@librechat/workspace-core';
 import {
+  Copy,
+  FileText,
   GitBranch,
   GitMerge,
   MessageSquareQuote,
@@ -16,8 +18,11 @@ import {
   activeWorkspaceBranchIdAtom,
   activeWorkspaceProjectIdAtom,
   compareArenaStateAtom,
+  deliverableStudioOpenAtom,
+  draftBranchMergeMarkdownAtom,
   mergeModalStateAtom,
   sideSplitOpenAtom,
+  workspaceSurfaceModeAtom,
 } from '~/store/workspace';
 import {
   useCreateAnnotationMutation,
@@ -44,6 +49,9 @@ export default function SelectionActionBar({ conversationId }: { conversationId?
   const setSideSplitOpen = useSetAtom(sideSplitOpenAtom);
   const setCompareArena = useSetAtom(compareArenaStateAtom);
   const setMergeModal = useSetAtom(mergeModalStateAtom);
+  const setDeliverableOpen = useSetAtom(deliverableStudioOpenAtom);
+  const setDraftDeliverable = useSetAtom(draftBranchMergeMarkdownAtom);
+  const setSurfaceMode = useSetAtom(workspaceSurfaceModeAtom);
 
   const [annotating, setAnnotating] = useState(false);
   const [noteInput, setNoteInput] = useState('');
@@ -116,6 +124,7 @@ export default function SelectionActionBar({ conversationId }: { conversationId?
 
   const openBranchFromSelection = async (verifySearchFirst = false) => {
     if (!effectiveConvoId || effectiveConvoId === 'new') return;
+    setSurfaceMode('work');
     const ensured = await ensureProjectMut.mutateAsync({ conversationId: effectiveConvoId });
     setActiveProjectId(ensured.project.id);
     const created = await createBranchMut.mutateAsync({
@@ -136,6 +145,24 @@ export default function SelectionActionBar({ conversationId }: { conversationId?
     });
     setActiveBranchId(created.branch.id);
     setSideSplitOpen(true);
+    setSelectionQuote(null);
+  };
+
+  const handleBranchToDocument = async () => {
+    if (effectiveConvoId && effectiveConvoId !== 'new') {
+      setSurfaceMode('work');
+      const ensured = await ensureProjectMut.mutateAsync({ conversationId: effectiveConvoId });
+      setActiveProjectId(ensured.project.id);
+    }
+    setDraftDeliverable(selectionQuote.text);
+    setDeliverableOpen(true);
+    setSelectionQuote(null);
+  };
+
+  const handleCopySelection = () => {
+    if (selectionQuote.text && typeof navigator !== 'undefined') {
+      void navigator.clipboard?.writeText(selectionQuote.text);
+    }
     setSelectionQuote(null);
   };
 
@@ -191,32 +218,59 @@ export default function SelectionActionBar({ conversationId }: { conversationId?
       data-workspace-floating-pill="true"
       role="toolbar"
       aria-label={localize('com_workspace_open_button')}
+      onMouseDown={(e) => {
+        if ((e.target as HTMLElement | null)?.tagName !== 'INPUT') {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
       style={{ top: `${topPx}px`, left: `${leftPx}px` }}
-      className="bg-surface-popover border-border-medium text-text-primary fixed z-50 flex max-w-xl flex-col gap-2 rounded-xl border px-2.5 py-1.5 shadow-xl"
+      className="bg-surface-popover border-border-medium text-text-primary fixed z-50 flex max-w-2xl flex-col gap-2 rounded-xl border px-2.5 py-1.5 shadow-xl"
     >
       <div className="flex flex-wrap items-center gap-1">
         {selectionQuote.scope === 'side' ? (
-          <Button
-            size="sm"
-            variant="default"
-            onClick={() => {
-              setMergeModal({
-                open: true,
-                branchId: selectionQuote.sideBranchId ?? null,
-                incomingMarkdown: selectionQuote.text,
-                targetMessageId: selectionQuote.messageId,
-              });
-              setSelectionQuote(null);
-            }}
-          >
-            <GitMerge className="icon-xs" />
-            <span>{localize('com_workspace_selection_merge_side')}</span>
-          </Button>
+          <>
+            <Button size="sm" variant="ghost" onClick={handleCopySelection}>
+              <Copy className="icon-xs" />
+              <span>{localize('com_ui_copy')}</span>
+            </Button>
+            <Button
+              size="sm"
+              variant="default"
+              onClick={() => {
+                setMergeModal({
+                  open: true,
+                  branchId: selectionQuote.sideBranchId ?? null,
+                  incomingMarkdown: selectionQuote.text,
+                  targetMessageId: selectionQuote.messageId,
+                });
+                setSelectionQuote(null);
+              }}
+            >
+              <GitMerge className="icon-xs" />
+              <span>{localize('com_workspace_selection_merge_side')}</span>
+            </Button>
+          </>
         ) : (
           <>
+            <Button size="sm" variant="ghost" onClick={handleCopySelection}>
+              <Copy className="icon-xs" />
+              <span>{localize('com_ui_copy')}</span>
+            </Button>
+
             <Button size="sm" variant="outline" onClick={() => void openBranchFromSelection(false)}>
-              <GitBranch className="icon-xs" />
-              <span>{localize('com_workspace_action_branch')}</span>
+              <GitBranch className="text-status-success-strong icon-xs" />
+              <span>{localize('com_workspace_selection_branch_from')}</span>
+            </Button>
+
+            <Button size="sm" variant="outline" onClick={() => void handleBranchToDocument()}>
+              <FileText className="icon-xs" />
+              <span>{localize('com_workspace_selection_branch_doc')}</span>
+            </Button>
+
+            <Button size="sm" variant="outline" onClick={handleQuoteInMain}>
+              <MessageSquareQuote className="icon-xs" />
+              <span>{localize('com_workspace_selection_quote')}</span>
             </Button>
 
             <Button size="sm" variant="outline" onClick={() => void openBranchFromSelection(true)}>
@@ -229,6 +283,7 @@ export default function SelectionActionBar({ conversationId }: { conversationId?
               variant="outline"
               onClick={async () => {
                 if (effectiveConvoId && effectiveConvoId !== 'new') {
+                  setSurfaceMode('work');
                   const ensured = await ensureProjectMut.mutateAsync({
                     conversationId: effectiveConvoId,
                   });
@@ -245,11 +300,6 @@ export default function SelectionActionBar({ conversationId }: { conversationId?
             >
               <Swords className="icon-xs" />
               <span>{localize('com_workspace_selection_compare')}</span>
-            </Button>
-
-            <Button size="sm" variant="outline" onClick={handleQuoteInMain}>
-              <MessageSquareQuote className="icon-xs" />
-              <span>{localize('com_workspace_selection_quote')}</span>
             </Button>
 
             <Button size="sm" variant="outline" onClick={() => setAnnotating((prev) => !prev)}>

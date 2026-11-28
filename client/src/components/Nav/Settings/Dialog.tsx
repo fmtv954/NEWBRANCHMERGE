@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useAtom } from 'jotai';
 import * as Tabs from '@radix-ui/react-tabs';
 import { X, ChevronLeft } from 'lucide-react';
 import { SettingsTabValues } from 'librechat-data-provider';
@@ -12,6 +13,7 @@ import {
 } from '@librechat/client';
 import type { TDialogProps } from '~/common';
 import type { SettingsTab } from './types';
+import { openSettingsTabAtom } from '~/store/workspace';
 import { useSettingsContext } from './context';
 import { useLocalize } from '~/hooks';
 import Sidebar from './Sidebar';
@@ -22,6 +24,7 @@ import { cn } from '~/utils';
 export default function SettingsDialog({ open, onOpenChange }: TDialogProps) {
   const localize = useLocalize();
   const ctx = useSettingsContext();
+  const [requestedTab, setRequestedTab] = useAtom(openSettingsTabAtom);
   /** The panel is laid out in rem, so the two-column switch has to compare the
    *  viewport in the same units: a fixed 768px breakpoint picks the side-by-side
    *  layout at scales where the scaled sidebar leaves the content pane too narrow. */
@@ -30,6 +33,14 @@ export default function SettingsDialog({ open, onOpenChange }: TDialogProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(SettingsTabValues.GENERAL);
   const [query, setQuery] = useState('');
   const [mobileDetail, setMobileDetail] = useState(!isSmallScreen);
+
+  useEffect(() => {
+    if (requestedTab) {
+      setActiveTab(requestedTab as SettingsTab);
+      setMobileDetail(true);
+      setRequestedTab(null);
+    }
+  }, [requestedTab, setRequestedTab]);
 
   const searching = query.trim().length > 0;
   const inDetail = isSmallScreen && mobileDetail && !searching;

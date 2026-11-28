@@ -75,13 +75,18 @@ export const activeSelectionQuoteAtom = atom<ActiveSelectionQuote | null>(null);
 export const activeClaimInspectionAtom = atom<ActiveClaimInspection | null>(null);
 export const draftBranchMergeMarkdownAtom = atom<string>('');
 
-// Unified Main Composer Controls
+// Chat vs. Work Surface Mode + Unified Main Composer Controls
+export const workspaceSurfaceModeAtom = atom<'chat' | 'work'>('chat');
 export const mainComposerPersonaIdAtom = atom<string>('default');
+export const mainComposerEffortAtom = atom<'off' | 'low' | 'medium' | 'high' | 'ultra'>('medium');
+export const mainComposerSearchTierAtom = atom<'off' | 'regular' | 'extensive'>('off');
 export const mainComposerResearchModeAtom = atom<'off' | 'standard' | 'byok' | 'research_plus'>(
   'off',
 );
 export const mainComposerResearchCapAtom = atom<number>(5);
 export const customPinnedModelsAtom = atom<Array<{ endpoint: string; modelId: string }>>([]);
+export const openSettingsTabAtom = atom<string | null>(null);
+export const activeContextInspectorBranchIdAtom = atom<string | null>(null);
 
 // Studio Modals & Native SetKeyDialog Bridge
 export const mergeModalStateAtom = atom<MergeModalState>({

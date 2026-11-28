@@ -132,7 +132,13 @@ export class RestrictedPlaywrightMcpGateway {
 
     this.child = spawn(
       process.execPath,
-      [cliEntry, `--proxy-server=${this.proxyHandle.proxyUrl}`, `--user-data-dir=${profileDir}`],
+      [
+        cliEntry,
+        `--proxy-server=${this.proxyHandle.proxyUrl}`,
+        '--proxy-bypass=<-loopback>',
+        '--block-service-workers',
+        `--user-data-dir=${profileDir}`,
+      ],
       { stdio: ['pipe', 'pipe', 'pipe'] },
     );
 

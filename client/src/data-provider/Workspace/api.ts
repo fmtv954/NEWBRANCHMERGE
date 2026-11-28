@@ -566,14 +566,68 @@ export const useRefreshDerivedDocumentMutation = () => {
   });
 };
 
+export type SearchProviderId = 'brave' | 'tavily' | 'parallel' | 'serper' | 'exa';
+
+export interface ResearchConfigDto {
+  searxngUrl: string | null;
+  defaultMaxOps: number;
+  autoFallbackToExtensive: boolean;
+  localPlaywrightEnabled: boolean;
+  preferredProvider: SearchProviderId | null;
+  configuredProviders: Record<SearchProviderId, boolean>;
+  localPlaywrightAvailable: boolean;
+}
+
+export interface ChatGPTPlanModelDto {
+  slug: string;
+  reasoningEfforts: string[];
+  contextWindow?: number;
+  supportsImages?: boolean;
+}
+
+export const useResearchConfigQuery = (enabled = true) =>
+  useQuery<ResearchConfigDto>({
+    queryKey: ['workspaceResearchConfig'],
+    queryFn: () => request.get('/api/workspace/research/config'),
+    enabled,
+  });
+
+export const useUpdateResearchConfigMutation = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (
+      payload: Partial<{
+        searxngUrl: string | null;
+        defaultMaxOps: number;
+        autoFallbackToExtensive: boolean;
+        localPlaywrightEnabled: boolean;
+        preferredProvider: SearchProviderId | null;
+      }>,
+    ) => request.put('/api/workspace/research/config', payload) as Promise<ResearchConfigDto>,
+    onSuccess: (data) => {
+      qc.setQueryData(['workspaceResearchConfig'], data);
+    },
+  });
+};
+
+export const useChatGPTPlanModelsQuery = (enabled = true) =>
+  useQuery<{ connected: boolean; models: ChatGPTPlanModelDto[] }>({
+    queryKey: ['workspaceChatGPTPlanModels'],
+    queryFn: () => request.get('/api/workspace/chatgpt-plan/models'),
+    enabled,
+    staleTime: 60_000,
+  });
+
 export const useRunResearchQueryMutation = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (payload: {
-      projectId: string;
+      projectId?: string;
       branchId?: string;
       query: string;
-      researchMode: 'standard' | 'research_plus' | 'byok';
+      researchMode?: 'standard' | 'research_plus' | 'byok';
+      searchTier?: 'regular' | 'extensive';
+      surfaceMode?: 'chat' | 'work';
       deepMode?: boolean;
       maxLoopOperations?: number;
       allowPaidFallback?: boolean;
@@ -581,6 +635,9 @@ export const useRunResearchQueryMutation = () => {
       request.post('/api/workspace/research/execute', payload) as Promise<{
         runId: string;
         billingRoute: string;
+        searchRouteUsed?: string;
+        operationsUsed?: number;
+        chargedMicros?: string;
         results: Array<{
           title: string;
           url: string;
@@ -591,8 +648,10 @@ export const useRunResearchQueryMutation = () => {
         pauseReason?: string;
       }>,
     onSuccess: (_data, vars) => {
-      void qc.invalidateQueries([QueryKeys.workspaceProject, vars.projectId]);
-      void qc.invalidateQueries([QueryKeys.workspaceTransparency, vars.projectId]);
+      if (vars.projectId) {
+        void qc.invalidateQueries([QueryKeys.workspaceProject, vars.projectId]);
+        void qc.invalidateQueries([QueryKeys.workspaceTransparency, vars.projectId]);
+      }
       void qc.invalidateQueries([QueryKeys.workspaceBillingSummary]);
     },
   });
@@ -698,10 +757,12 @@ export const useSendBranchMessageMutation = () => {
       personaId?: string;
       branchInstructions?: string;
       responseStyle?: 'direct' | 'balanced' | 'deep';
-      thinkingLevel?: 'low' | 'medium' | 'high';
+      thinkingLevel?: 'off' | 'low' | 'medium' | 'high' | 'ultra';
       temperature?: number | null;
       maxOutputTokens?: number | null;
       webSearchMode?: 'off' | 'standard' | 'byok' | 'research_plus';
+      searchTier?: 'off' | 'regular' | 'extensive';
+      surfaceMode?: 'chat' | 'work';
       maxSearchOperations?: number;
     }) =>
       request.post(`/api/workspace/branches/${payload.branchId}/messages`, payload) as Promise<{
@@ -726,7 +787,7 @@ export const useRegenerateBranchMessageMutation = () => {
       modelName?: string;
       personaId?: string;
       responseStyle?: 'direct' | 'balanced' | 'deep';
-      thinkingLevel?: 'low' | 'medium' | 'high';
+      thinkingLevel?: 'off' | 'low' | 'medium' | 'high' | 'ultra';
     }) =>
       request.post(
         `/api/workspace/branches/${payload.branchId}/messages/${payload.messageId}/regenerate`,
@@ -869,7 +930,7 @@ export const useRegenerateMainMessageMutation = () => {
       modelEndpoint: string;
       modelName: string;
       personaId?: string;
-      thinkingLevel?: 'low' | 'medium' | 'high';
+      thinkingLevel?: 'off' | 'low' | 'medium' | 'high' | 'ultra';
     }) =>
       request.post(`/api/workspace/messages/${payload.messageId}/regenerate`, payload) as Promise<{
         updatedMarkdown: string;

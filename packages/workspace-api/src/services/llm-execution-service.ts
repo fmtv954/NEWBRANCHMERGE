@@ -5,13 +5,22 @@ import {
   buildAdaptiveBranchContext,
   buildSideBranchSystemPrompt,
   findSystemPersona,
+  getModelGuideMeta,
+  resolveEffectiveThinkingOptions,
   isLikelySafetyRefusal,
   isUncensoredModel,
   sha256Hex,
 } from '@librechat/workspace-core';
-import type { SideResponseStyle } from '@librechat/workspace-core';
+import type {
+  ModelThinkingCapability,
+  SideResponseStyle,
+  ThinkingEffortOption,
+} from '@librechat/workspace-core';
+import type { ChatGPTPlanModel } from './chatgpt-plan-service.js';
 import { getWorkspacePrisma } from '@librechat/workspace-db';
 import { buildOrderedMainTurns } from '../turn-utils.js';
+import { resolveChatGPTPlanCredential } from './chatgpt-plan-service.js';
+import { executeResearchSearch } from './research-service.js';
 import type { AuthenticatedWorkspaceRequest, LibreChatBridgeDeps } from '../types.js';
 
 interface ProviderEndpointSpec {
@@ -49,6 +58,16 @@ const ENDPOINT_SPECS: Record<string, ProviderEndpointSpec> = {
     kind: 'openai_compat',
     baseUrl: 'https://openrouter.ai/api/v1',
     envVar: 'OPENROUTER_KEY',
+  },
+  'moonshot ai': {
+    kind: 'openai_compat',
+    baseUrl: 'https://api.moonshot.ai/v1',
+    envVar: 'MOONSHOT_API_KEY',
+  },
+  'z.ai (glm)': {
+    kind: 'openai_compat',
+    baseUrl: 'https://api.z.ai/api/coding/paas/v4',
+    envVar: 'ZAI_API_KEY',
   },
   'venice ai': {
     kind: 'openai_compat',
@@ -95,13 +114,21 @@ async function resolveEndpointCredential(
   deps: LibreChatBridgeDeps,
   userId: string,
   endpoint: string,
-): Promise<{ apiKey: string | null; baseUrlOverride?: string; planModel?: string }> {
+): Promise<{
+  apiKey: string | null;
+  baseUrlOverride?: string;
+  accountId?: string;
+  models?: ChatGPTPlanModel[];
+}> {
+  if (endpoint.trim().toLowerCase() === 'chatgpt plan') {
+    const plan = await resolveChatGPTPlanCredential(deps, userId);
+    return { apiKey: plan?.access ?? null, accountId: plan?.accountId, models: plan?.models };
+  }
   const saved = await deps.getUserKeyValues?.(userId, endpoint);
   if (saved) {
     if (typeof saved.access === 'string' && saved.access.trim()) {
       return {
         apiKey: saved.access.trim(),
-        planModel: typeof saved.planModel === 'string' ? saved.planModel : undefined,
       };
     }
     if (typeof saved.apiKey === 'string' && saved.apiKey.trim()) {
@@ -151,8 +178,41 @@ export async function executeUnifiedModelCall(input: {
     kind: 'openai_compat' as const,
     baseUrl: 'https://api.openai.com/v1',
   };
-  const uncensored = isUncensoredModel(input.endpoint, input.modelId);
+  const meta = getModelGuideMeta(input.endpoint, input.modelId);
+  if (!meta.apiAvailable) {
+    throw new Error('MODEL_API_UNAVAILABLE');
+  }
   const cred = await resolveEndpointCredential(input.deps, input.userId, input.endpoint);
+  let thinking: ModelThinkingCapability = meta.thinking;
+  const liveModel = cred.models?.find((model) => model.slug === input.modelId);
+  if (cred.models?.length && !liveModel) {
+    throw new Error('MODEL_NOT_AVAILABLE_FOR_ACCOUNT');
+  }
+  if (liveModel) {
+    const supportedEfforts: ThinkingEffortOption[] = [];
+    for (const effort of liveModel.reasoningEfforts) {
+      if (effort === 'none' || effort === 'off') supportedEfforts.push('off');
+      else if (effort === 'low' || effort === 'medium' || effort === 'high')
+        supportedEfforts.push(effort);
+      else if (effort === 'xhigh' || effort === 'max') supportedEfforts.push('ultra');
+    }
+    thinking = {
+      supportsThinking: supportedEfforts.some((effort) => effort !== 'off'),
+      supportedEfforts: [...new Set(supportedEfforts)],
+      strictReasoningNoTemperature:
+        meta.thinking.strictReasoningNoTemperature || !supportedEfforts.includes('off'),
+      ultraWireValue: liveModel.reasoningEfforts.includes('max') ? 'max' : 'xhigh',
+    };
+  }
+  const allowedEfforts = resolveEffectiveThinkingOptions(thinking, 'work');
+  const activeEffort = allowedEfforts.find(
+    (effort) => effort !== 'off' && effort === input.thinkingLevel,
+  );
+  const mappedEffort =
+    activeEffort === 'ultra' ? (thinking.ultraWireValue ?? 'high') : activeEffort;
+  const includeTemperature =
+    !thinking.strictReasoningNoTemperature && typeof input.temperature === 'number';
+  const uncensored = isUncensoredModel(input.endpoint, input.modelId);
 
   const inputChars =
     input.systemPrompt.length + input.messages.reduce((acc, m) => acc + m.content.length, 0);
@@ -191,7 +251,10 @@ export async function executeUnifiedModelCall(input: {
         body: JSON.stringify({
           model: input.modelId,
           max_tokens: input.maxOutputTokens ?? 2048,
-          ...(typeof input.temperature === 'number' ? { temperature: input.temperature } : {}),
+          ...(includeTemperature && !activeEffort ? { temperature: input.temperature } : {}),
+          ...(activeEffort
+            ? { thinking: { type: 'adaptive' }, output_config: { effort: mappedEffort } }
+            : {}),
           ...(input.systemPrompt.trim() ? { system: input.systemPrompt.trim() } : {}),
           messages: input.messages.map((m) => ({ role: m.role, content: m.content })),
         }),
@@ -226,6 +289,20 @@ export async function executeUnifiedModelCall(input: {
             ...(typeof input.maxOutputTokens === 'number'
               ? { maxOutputTokens: input.maxOutputTokens }
               : {}),
+            ...(activeEffort
+              ? {
+                  thinkingConfig: {
+                    thinkingBudget: { off: 0, low: 1024, medium: 4096, high: 12288, ultra: 24576 }[
+                      activeEffort
+                    ],
+                  },
+                }
+              : {}),
+            ...(thinking.supportsThinking &&
+            allowedEfforts.includes('off') &&
+            input.thinkingLevel === 'off'
+              ? { thinkingConfig: { thinkingBudget: 0 } }
+              : {}),
           },
         }),
       });
@@ -243,10 +320,13 @@ export async function executeUnifiedModelCall(input: {
         headers: {
           Authorization: `Bearer ${cred.apiKey}`,
           'Content-Type': 'application/json',
+          ...(cred.accountId ? { 'chatgpt-account-id': cred.accountId } : {}),
         },
         signal: AbortSignal.timeout(60_000),
         body: JSON.stringify({
-          model: cred.planModel ?? input.modelId,
+          model: input.modelId,
+          ...(mappedEffort ? { reasoning: { effort: mappedEffort } } : {}),
+          ...(includeTemperature ? { temperature: input.temperature } : {}),
           store: false,
           stream: true,
           ...(input.systemPrompt.trim() ? { instructions: input.systemPrompt.trim() } : {}),
@@ -289,7 +369,7 @@ export async function executeUnifiedModelCall(input: {
         model: input.modelId,
         messages: chatMessages,
       };
-      if (!isOSeries && typeof input.temperature === 'number') {
+      if (!isOSeries && includeTemperature) {
         bodyPayload.temperature = input.temperature;
       }
       if (typeof input.maxOutputTokens === 'number') {
@@ -299,12 +379,8 @@ export async function executeUnifiedModelCall(input: {
           bodyPayload.max_tokens = input.maxOutputTokens;
         }
       }
-      if (
-        isOSeries &&
-        input.thinkingLevel &&
-        ['low', 'medium', 'high'].includes(input.thinkingLevel)
-      ) {
-        bodyPayload.reasoning_effort = input.thinkingLevel;
+      if (mappedEffort) {
+        bodyPayload.reasoning_effort = mappedEffort;
       }
 
       const resp = await fetch(`${baseUrl}/chat/completions`, {
@@ -336,10 +412,10 @@ export async function executeUnifiedModelCall(input: {
       inputTokensEst,
       outputTokensEst: Math.max(1, Math.ceil(finalText.length / 4)),
     };
-  } catch (err) {
-    const errMsg = err instanceof Error ? err.message : 'Unknown provider error';
+  } catch {
+    // Provider bodies can contain prompts or credentials; never persist them in assistant text.
     return {
-      text: `> **Provider Error (\`${input.endpoint}\` / \`${input.modelId}\`)**\n> ${errMsg}`,
+      text: '> Provider request failed. Check the provider connection and try again.',
       keyMissing: false,
       isUncensored: uncensored,
       isRefusal: false,
@@ -360,84 +436,56 @@ export interface InlineCitationItem {
   engineTag: string;
 }
 
-async function runInlineStandardWebSearch(input: {
+async function runInlineWebSearch(input: {
+  deps: LibreChatBridgeDeps;
   projectId: string;
   userId: string;
   query: string;
   maxOps: number;
-}): Promise<{ citations: InlineCitationItem[]; evidenceMarkdown: string }> {
-  const searxBase = process.env.WORKSPACE_SEARXNG_URL?.trim() || 'http://127.0.0.1:8088';
-  const cap = Math.max(1, Math.min(10, input.maxOps));
-  let rawHits: Array<{ title: string; url: string; snippet: string; engineTag: string }> = [];
-
-  try {
-    const u = new URL(`${searxBase.replace(/\/$/, '')}/search`);
-    u.searchParams.set('q', input.query);
-    u.searchParams.set('format', 'json');
-    const res = await fetch(u.toString(), {
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(7000),
-    });
-    if (res.ok) {
-      const json = (await res.json()) as {
-        results?: Array<{ title?: string; url?: string; content?: string; engine?: string }>;
-      };
-      rawHits = (json.results ?? [])
-        .filter((r) => typeof r.url === 'string' && r.url.startsWith('http'))
-        .slice(0, cap)
-        .map((r) => ({
-          title: r.title?.trim() || r.url!,
-          url: r.url!,
-          snippet: r.content?.trim() || '',
-          engineTag: `searxng:${r.engine ?? 'local'}`,
-        }));
-    }
-  } catch {
-    // SearXNG local container optional fallback
-  }
-
-  if (rawHits.length === 0) {
-    return { citations: [], evidenceMarkdown: '' };
-  }
-
+  searchTier: 'regular' | 'extensive';
+  allowByok?: boolean;
+  allowManaged?: boolean;
+}): Promise<{
+  citations: InlineCitationItem[];
+  evidenceMarkdown: string;
+  searchRouteUsed: string;
+}> {
+  const result = await executeResearchSearch(input.deps, {
+    userId: input.userId,
+    query: input.query,
+    searchTier: input.searchTier,
+    maxOps: input.maxOps,
+    surfaceMode: 'work',
+    allowByok: input.allowByok,
+    allowManaged: input.allowManaged,
+  });
   const prisma = getWorkspacePrisma();
   const citations: InlineCitationItem[] = [];
-  for (let i = 0; i < rawHits.length; i++) {
-    const hit = rawHits[i]!;
-    let domain = 'web';
-    try {
-      domain = new URL(hit.url).hostname.replace(/^www\./, '');
-    } catch {
-      // ignore
-    }
-    const ev = await prisma.evidenceItem.create({
+  for (const source of result.evidence) {
+    const evidence = await prisma.evidenceItem.create({
       data: {
+        ...source,
         projectId: input.projectId,
         userId: input.userId,
-        title: hit.title,
-        url: hit.url,
-        domain,
-        excerpt: hit.snippet || hit.title,
-        providerKind: 'searxng',
-        engineTag: hit.engineTag,
       },
     });
     citations.push({
-      index: i + 1,
-      evidenceItemId: ev.id,
-      title: hit.title,
-      url: hit.url,
-      domain,
-      snippet: hit.snippet,
-      engineTag: hit.engineTag,
+      index: citations.length + 1,
+      evidenceItemId: evidence.id,
+      title: source.title,
+      url: source.url,
+      domain: source.domain,
+      snippet: source.excerpt,
+      engineTag: source.engineTag,
     });
   }
-
-  const evidenceMarkdown = citations
-    .map((c) => `[${c.index}] ${c.title} (${c.url})\n${c.snippet}`)
-    .join('\n\n');
-
-  return { citations, evidenceMarkdown };
+  return {
+    citations,
+    evidenceMarkdown: citations
+      .map((c) => `[${c.index}] ${c.title} (${c.url})\n${c.snippet}`)
+      .join('\n\n'),
+    searchRouteUsed: result.searchRouteUsed,
+  };
 }
 
 export function mountLlmExecutionRoutes(router: Router, deps: LibreChatBridgeDeps): void {
@@ -601,9 +649,10 @@ export function mountLlmExecutionRoutes(router: Router, deps: LibreChatBridgeDep
         customPersonaPrompt: z.string().max(8000).optional(),
         branchInstructions: z.string().max(8000).optional(),
         responseStyle: z.enum(['direct', 'balanced', 'deep']).optional(),
-        thinkingLevel: z.enum(['low', 'medium', 'high']).optional(),
+        thinkingLevel: z.enum(['off', 'low', 'medium', 'high', 'ultra']).optional(),
         temperature: z.number().min(0).max(2).nullable().optional(),
         maxOutputTokens: z.number().int().min(64).max(32768).nullable().optional(),
+        searchTier: z.enum(['off', 'regular', 'extensive']).optional(),
         webSearchMode: z.enum(['off', 'standard', 'byok', 'research_plus']).default('off'),
         maxSearchOperations: z.number().int().min(1).max(10).default(5),
         stream: z.boolean().default(false),
@@ -658,8 +707,20 @@ export function mountLlmExecutionRoutes(router: Router, deps: LibreChatBridgeDep
         // Optional Standard $0 Web Search
         let citations: InlineCitationItem[] = [];
         let evidenceMarkdownBlock = '';
-        if (parsed.data.webSearchMode !== 'off') {
-          const searchOut = await runInlineStandardWebSearch({
+        let searchRouteUsed = 'off';
+        const searchTier =
+          parsed.data.searchTier ?? (parsed.data.webSearchMode === 'off' ? 'off' : 'regular');
+        const effectiveSearchTier =
+          parsed.data.searchTier ??
+          (['byok', 'research_plus'].includes(parsed.data.webSearchMode)
+            ? 'extensive'
+            : searchTier);
+        if (effectiveSearchTier !== 'off') {
+          const searchOut = await runInlineWebSearch({
+            deps,
+            searchTier: effectiveSearchTier,
+            allowByok: parsed.data.webSearchMode !== 'research_plus',
+            allowManaged: parsed.data.webSearchMode !== 'byok',
             projectId: branch.projectId,
             userId,
             query: parsed.data.content,
@@ -667,6 +728,7 @@ export function mountLlmExecutionRoutes(router: Router, deps: LibreChatBridgeDep
           });
           citations = searchOut.citations;
           evidenceMarkdownBlock = searchOut.evidenceMarkdown;
+          searchRouteUsed = searchOut.searchRouteUsed;
         }
 
         const priorBranchMsgs = await prisma.branchMessage.findMany({
@@ -723,6 +785,7 @@ export function mountLlmExecutionRoutes(router: Router, deps: LibreChatBridgeDep
           outputTokensEst: llmResult.outputTokensEst,
           latencyMs: llmResult.latencyMs,
           sourcesCount: citations.length,
+          searchRouteUsed,
           directCostUsd: 0,
           keyMissing: llmResult.keyMissing,
         };
@@ -804,7 +867,7 @@ export function mountLlmExecutionRoutes(router: Router, deps: LibreChatBridgeDep
         modelName: z.string().optional(),
         personaId: z.string().optional(),
         responseStyle: z.enum(['direct', 'balanced', 'deep']).optional(),
-        thinkingLevel: z.enum(['low', 'medium', 'high']).optional(),
+        thinkingLevel: z.enum(['off', 'low', 'medium', 'high', 'ultra']).optional(),
       });
       const parsed = schema.safeParse(req.body ?? {});
       if (!parsed.success) {
@@ -1160,7 +1223,7 @@ export function mountLlmExecutionRoutes(router: Router, deps: LibreChatBridgeDep
         modelEndpoint: z.string().min(1),
         modelName: z.string().min(1),
         personaId: z.string().optional(),
-        thinkingLevel: z.enum(['low', 'medium', 'high']).optional(),
+        thinkingLevel: z.enum(['off', 'low', 'medium', 'high', 'ultra']).optional(),
       });
       const parsed = schema.safeParse(req.body);
       if (!parsed.success) {
@@ -1295,7 +1358,9 @@ export function mountLlmExecutionRoutes(router: Router, deps: LibreChatBridgeDep
       let evidenceBlock = '';
       let citations: InlineCitationItem[] = [];
       if (parsed.data.webSearchMode === 'standard') {
-        const searchOut = await runInlineStandardWebSearch({
+        const searchOut = await runInlineWebSearch({
+          deps,
+          searchTier: 'regular',
           projectId: project.id,
           userId,
           query: parsed.data.promptText,

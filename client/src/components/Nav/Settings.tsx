@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { atom, useAtom } from 'jotai';
+import { atom, useAtom, useAtomValue } from 'jotai';
+import { openSettingsTabAtom } from '~/store/workspace';
 
 export const settingsOpenAtom = atom(false);
 
@@ -8,6 +9,13 @@ const SettingsDialog = lazy(() => import('./Settings/Dialog'));
 
 export default function Settings() {
   const [open, setOpen] = useAtom(settingsOpenAtom);
+  const requestedTab = useAtomValue(openSettingsTabAtom);
+
+  useEffect(() => {
+    if (requestedTab) {
+      setOpen(true);
+    }
+  }, [requestedTab, setOpen]);
 
   useEffect(() => () => setOpen(false), [setOpen]);
 
